@@ -462,7 +462,11 @@ export class ArticleSaver {
   private async fetchArticleContentWithOutcome(
     url: string,
   ): Promise<FullArticleFetchResult> {
-    return fetchFullArticleContentWithOutcome(url, this.corsProxyUrl);
+    return fetchFullArticleContentWithOutcome(
+      url,
+      this.corsProxyUrl,
+      this.settings.fetchTimeout,
+    );
   }
 
   private extractContentFromDocument(doc: Document, url: string): string {

@@ -1,3 +1,15 @@
+## 2.8.0 - December 13, 2026 (RSS Reader)
+
+**Update every device.** Until a device updates, its read marks stay in the old JSON files and may not reach the others.
+
+### Sync: read state and settings move into one note per device
+
+- Each device now keeps its read, starred, and tag state in its own note, `Read state (<device>).md`, and its shared settings in `Settings (<device>).md`, in the data folder (`Utilities/RSS Reader`). Obsidian Sync always carries Markdown notes, so these no longer depend on the JSON files reaching every device. Only one device ever writes each note, so Sync never picks one device's copy over another's. Every device reads all the notes and merges them by edit time, as before.
+- On first start after updating, once Sync has settled (Obsidian open 3 minutes, nothing changed for a minute), each device writes its notes once from everything it knows, including the old files.
+- The old `user-state.*.json` and `settings.*.json` files are kept and still read, never written, so a device still on an older version keeps syncing its changes and nothing is lost. Delete them once every device has updated and the sync check lists every device's note.
+- The sync check lists every device's note it read, and says when no other device's note has arrived yet.
+- Feed article files (`feeds/*.json`) are unchanged: the background-tasks device still writes them.
+
 ## 2.7.17 - November 18, 2026 (RSS Reader)
 
 ### Fixes

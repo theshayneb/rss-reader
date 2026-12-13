@@ -84,7 +84,7 @@ describe("Storage location for a fresh install", () => {
     const adapter = app.vault.adapter;
     expect(await adapter.exists("Utilities/RSS Reader/feeds/feed-1.json")).toBe(true);
     expect(
-      await adapter.exists("Utilities/RSS Reader/user-state.desktop-test.json"),
+      await adapter.exists("Utilities/RSS Reader/Read state (desktop-test).md"),
     ).toBe(true);
     expect(await adapter.exists(`${PLUGIN_DIR}/data/user-state.json`)).toBe(false);
     expect(await adapter.exists(".rss-dashboard-data/user-state.json")).toBe(false);
@@ -122,7 +122,7 @@ describe("Storage location for a fresh install", () => {
     expect(plugin.settings.metadataStorageFolder).toBe(".rss-dashboard-data");
     expect(
       await app.vault.adapter.exists(
-        ".rss-dashboard-data/user-state.desktop-test.json",
+        ".rss-dashboard-data/Read state (desktop-test).md",
       ),
     ).toBe(true);
   });

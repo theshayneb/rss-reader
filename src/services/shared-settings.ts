@@ -7,7 +7,7 @@
  * newest copy. A phone or tablet that syncs hours or days late would undo
  * edits made meanwhile elsewhere.
  *
- * So each device writes only its own `settings.<deviceId>.json`, holding
+ * So each device writes only its own `Settings (<deviceId>).md` note, holding
  * every shared setting as an entry with the time it was last edited, and
  * deletions as tombstones. Reading merges every device's file, keeping each
  * entry's newest edit. data.json, written by older versions, is read as

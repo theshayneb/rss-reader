@@ -17,6 +17,7 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { decodeDeviceNote } from "../../../src/utils/device-note";
 
 const FOLDER = "Utilities/RSS Reader";
 
@@ -61,7 +62,7 @@ function device(app: App, deviceId: string) {
 }
 
 async function readJson(app: App, path: string) {
-  return JSON.parse(await app.vault.adapter.read(path)) as {
+  return decodeDeviceNote(await app.vault.adapter.read(path)) as {
     states: Record<string, { read?: boolean; starred?: boolean; updatedAt?: number }>;
   };
 }
@@ -86,9 +87,9 @@ describe("article state with a file per device", () => {
 
     await desktop.repository.saveUserStateFromFeeds(desktop.settings);
 
-    expect(await app.vault.adapter.exists(`${FOLDER}/user-state.desktop-1.json`)).toBe(true);
+    expect(await app.vault.adapter.exists(`${FOLDER}/Read state (desktop-1).md`)).toBe(true);
     expect(await app.vault.adapter.exists(`${FOLDER}/user-state.json`)).toBe(false);
-    expect((await readJson(app, `${FOLDER}/user-state.desktop-1.json`)).states["feed-1:a"]).toMatchObject({
+    expect((await readJson(app, `${FOLDER}/Read state (desktop-1).md`)).states["feed-1:a"]).toMatchObject({
       read: true,
       updatedAt: Date.now(),
     });
@@ -192,7 +193,7 @@ describe("article state with a file per device", () => {
     await desktop.repository.saveUserStateFromFeeds(desktop.settings);
 
     expect(desktop.repository.isUserStateUnreadable()).toBe(false);
-    expect((await readJson(app, `${FOLDER}/user-state.desktop-1.json`)).states["feed-1:a"]).toMatchObject({ read: true });
+    expect((await readJson(app, `${FOLDER}/Read state (desktop-1).md`)).states["feed-1:a"]).toMatchObject({ read: true });
   });
 
   it("does not rewrite its own file when nothing changed", async () => {
@@ -211,7 +212,7 @@ describe("article state with a file per device", () => {
     const desktop = device(app, "desktop-1");
     desktop.article("a").read = true;
     await desktop.repository.saveUserStateFromFeeds(desktop.settings);
-    const ownPath = `${FOLDER}/user-state.desktop-1.json`;
+    const ownPath = `${FOLDER}/Read state (desktop-1).md`;
     const phonePath = `${FOLDER}/user-state.mobile-1.json`;
 
     expect(await desktop.repository.hasUserStateChangedOnDisk(desktop.settings, ownPath)).toBe(false);
@@ -268,7 +269,7 @@ describe("read-through marks for articles only one device has", () => {
     // The next save records it, so it reaches the desktop's own file too.
     await desktop.repository.saveUserStateFromFeeds(desktop.settings);
     expect(
-      (await readJson(app, `${FOLDER}/user-state.desktop-1.json`)).states["feed-1:old"],
+      (await readJson(app, `${FOLDER}/Read state (desktop-1).md`)).states["feed-1:old"],
     ).toMatchObject({ read: true });
   });
 
@@ -375,7 +376,7 @@ describe("mergeUserStateSources()", () => {
 
 describe("a tablet that syncs three days late", () => {
   const D = (day: number) => Date.parse("2026-11-01T00:00:00Z") + day * 24 * 60 * 60 * 1000;
-  const tabletPath = `${FOLDER}/user-state.tablet-1.json`;
+  const tabletPath = `${FOLDER}/Read state (tablet-1).md`;
 
   it("cannot undo a read mark made on the desktop yesterday", async () => {
     const desktop = device(app, "desktop-1");
@@ -447,10 +448,85 @@ describe("a tablet that syncs three days late", () => {
     tablet.article("a").starred = true;
     await tablet.repository.saveUserStateFromFeeds(tablet.settings);
 
-    const file = JSON.parse(await app.vault.adapter.read(tabletPath)) as {
+    const file = decodeDeviceNote(await app.vault.adapter.read(tabletPath)) as {
       readThroughByFeedId?: Record<string, { recordedAt: number }>;
     };
     expect(file.readThroughByFeedId?.["feed-1"]?.recordedAt).toBe(D(0.5));
+  });
+});
+
+describe("read state kept in a Markdown note per device", () => {
+  it("writes a note Obsidian Sync carries without \"Sync all other types\"", async () => {
+    const desktop = device(app, "desktop-1");
+    desktop.article("a").read = true;
+
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings);
+
+    const text = await app.vault.adapter.read(`${FOLDER}/Read state (desktop-1).md`);
+    expect(text).toContain("Do not edit");
+    expect(text).toContain("```json");
+    expect(await app.vault.adapter.exists(`${FOLDER}/user-state.desktop-1.json`)).toBe(false);
+  });
+
+  it("shows on the desktop what the phone read, through the phone's note", async () => {
+    const phone = device(app, "mobile-1");
+    phone.article("b").read = true;
+    await phone.repository.saveUserStateFromFeeds(phone.settings);
+
+    const desktop = device(app, "desktop-1");
+    await desktop.repository.hydrateSettings(desktop.settings);
+
+    expect(desktop.article("b").read).toBe(true);
+    expect(desktop.article("a").read).toBe(false);
+  });
+
+  it("keeps reading the JSON file an older version still writes", async () => {
+    await app.vault.adapter.write(
+      `${FOLDER}/user-state.tablet-1.json`,
+      JSON.stringify({
+        version: 3,
+        states: { "feed-1:c": { read: true, updatedAt: 1, changedAt: { read: 1 } } },
+      }),
+    );
+    const desktop = device(app, "desktop-1");
+
+    await desktop.repository.hydrateSettings(desktop.settings);
+
+    expect(desktop.article("c").read).toBe(true);
+  });
+
+  it("moves this device's old JSON file into its note once, when asked, and keeps the old file", async () => {
+    const oldPath = `${FOLDER}/user-state.desktop-1.json`;
+    await app.vault.adapter.write(
+      oldPath,
+      JSON.stringify({
+        version: 3,
+        states: { "feed-1:a": { read: true, updatedAt: 1, changedAt: { read: 1 } } },
+      }),
+    );
+    const desktop = device(app, "desktop-1");
+    await desktop.repository.hydrateSettings(desktop.settings);
+    expect(await desktop.repository.isOwnUserStateNoteMissing(desktop.settings)).toBe(true);
+
+    // A save with no change here writes nothing...
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings);
+    expect(await desktop.repository.isOwnUserStateNoteMissing(desktop.settings)).toBe(true);
+
+    // ...until the one-time move asks for the note.
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings, {
+      writeOwnNoteIfMissing: true,
+    });
+    expect(
+      (await readJson(app, `${FOLDER}/Read state (desktop-1).md`)).states["feed-1:a"],
+    ).toMatchObject({ read: true });
+    expect(await app.vault.adapter.exists(oldPath)).toBe(true);
+
+    // Once the note exists, asking again does not rewrite it.
+    const write = vi.spyOn(app.vault.adapter, "write");
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings, {
+      writeOwnNoteIfMissing: true,
+    });
+    expect(write).not.toHaveBeenCalled();
   });
 });
 

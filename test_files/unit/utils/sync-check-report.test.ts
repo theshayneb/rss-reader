@@ -65,10 +65,35 @@ describe("formatSyncCheckReport()", () => {
     expect(report).toContain('Tap "Reload from disk"');
   });
 
-  it("points at Obsidian's Sync settings when the file is missing", () => {
+  it("explains when this device has no read state note yet", () => {
     expect(
       formatSyncCheckReport(input({ status: "missing", modifiedAt: null })),
-    ).toContain('"Sync all other types"');
+    ).toContain("There's no read state note on this device yet");
+  });
+
+  it("says when no other device's note has arrived", () => {
+    const report = formatSyncCheckReport(
+      input({
+        sourceFiles: [
+          { path: "Utilities/RSS Reader/Read state (desktop-a).md", modifiedAt: 0, entryCount: 50, isOwn: true },
+          { path: "Utilities/RSS Reader/user-state.mobile-b.json", modifiedAt: 0, entryCount: 40, isOwn: false },
+        ],
+      }),
+    );
+    expect(report).toContain("No other device's");
+  });
+
+  it("does not warn once another device's note is here", () => {
+    const report = formatSyncCheckReport(
+      input({
+        sourceFiles: [
+          { path: "Utilities/RSS Reader/Read state (desktop-a).md", modifiedAt: 0, entryCount: 50, isOwn: true },
+          { path: "Utilities/RSS Reader/Read state (mobile-b).md", modifiedAt: 0, entryCount: 40, isOwn: false },
+        ],
+      }),
+    );
+    expect(report).not.toContain("No other device's");
+    expect(report).toContain("Read state on this device matches the file.");
   });
 
   it("flags articles the file holds under another feed ID", () => {

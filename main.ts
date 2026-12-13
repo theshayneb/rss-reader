@@ -367,6 +367,7 @@ export default class RssDashboardPlugin extends Plugin {
   /** Whether Obsidian Sync has likely caught up; see sync-settle.ts. */
   private syncSettle = new SyncSettleTracker(this.app);
   private startupFixesTimer: number | null = null;
+  private deviceNotesTimer: number | null = null;
   /** data.json as this device last read or wrote it, minus sync bookkeeping. */
   private lastPersistedSettingsFingerprint: string | null = null;
   private static readonly FEED_REFRESH_RENDER_THROTTLE_MS = 250;
@@ -811,6 +812,42 @@ export default class RssDashboardPlugin extends Plugin {
     return this.isBackgroundTasksEnabled() && this.syncSettle.isSettled();
   }
 
+  /**
+   * Writes this device's read state and settings notes once, if it has none
+   * yet: the move from the JSON files versions before 2.8.0 wrote, which
+   * Obsidian Sync only carried with "Sync all other types" on. Waits for
+   * Sync to settle first. Each note is this device's own, so writing it
+   * never replaces another device's work.
+   */
+  private async writeMissingDeviceNotesWhenSettled(): Promise<void> {
+    if (!this.settings || !this.usesSharedSettingsFiles()) return;
+    if (!this.syncSettle.isSettled()) {
+      if (this.deviceNotesTimer !== null) {
+        window.clearTimeout(this.deviceNotesTimer);
+      }
+      this.deviceNotesTimer = window.setTimeout(() => {
+        this.deviceNotesTimer = null;
+        void this.writeMissingDeviceNotesWhenSettled();
+      }, 60 * 1000);
+      return;
+    }
+    try {
+      if (await this.feedStorageRepository.isOwnUserStateNoteMissing(this.settings)) {
+        await this.feedStorageRepository.saveUserStateFromFeeds(this.settings, {
+          writeOwnNoteIfMissing: true,
+        });
+      }
+      const { changedInMemory } = await this.syncSharedSettings({
+        writeOwnNoteIfMissing: true,
+      });
+      if (changedInMemory) {
+        await this.refreshDashboardViewsKeepingScroll();
+      }
+    } catch (error) {
+      storageError("Failed to write this device's sync notes", error);
+    }
+  }
+
   private async reconcileSavedArticlesOnStartup(): Promise<void> {
     if (this.hasCompletedStartupSavedArticleValidation) {
       return;
@@ -1230,6 +1267,9 @@ export default class RssDashboardPlugin extends Plugin {
       if (this.startupFixesTimer !== null) {
         window.clearTimeout(this.startupFixesTimer);
       }
+      if (this.deviceNotesTimer !== null) {
+        window.clearTimeout(this.deviceNotesTimer);
+      }
     });
 
     const view = await this.getActiveDashboardView();
@@ -1242,6 +1282,7 @@ export default class RssDashboardPlugin extends Plugin {
       const autoRefreshScheduler = this.ensureAutoRefreshScheduler();
 
       this.scheduleStartupSavedArticleValidation();
+      void this.writeMissingDeviceNotesWhenSettled();
 
       // What's New is gated on the dashboard being the active tab, unlike the
       // storage warning's own trigger. A restored session can already have the
@@ -3383,7 +3424,10 @@ export default class RssDashboardPlugin extends Plugin {
    * applied in memory. This device's file is written only if this device
    * changed something, so a merge alone never sends anything back out.
    */
-  private async syncSharedSettings(): Promise<{
+  private async syncSharedSettings(options?: {
+    /** Write this device's settings note when it has none yet. */
+    writeOwnNoteIfMissing?: boolean;
+  }): Promise<{
     changedInMemory: boolean;
     feedsChanged: boolean;
   }> {
@@ -3414,7 +3458,11 @@ export default class RssDashboardPlugin extends Plugin {
       changedInMemory = true;
     }
     this.sharedKnown = merged;
-    if (Object.keys(changes).length > 0) {
+    const firstOwnNote =
+      options?.writeOwnNoteIfMissing === true &&
+      read.ownFile === null &&
+      Object.keys(merged).length > 0;
+    if (Object.keys(changes).length > 0 || firstOwnNote) {
       await this.sharedSettingsStore.writeOwn(folder, merged, read.ownFile);
     }
     return { changedInMemory, feedsChanged };

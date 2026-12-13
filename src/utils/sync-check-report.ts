@@ -80,7 +80,19 @@ function suggestions(input: SyncCheckInput): string[] {
   }
   if (state.status === "missing") {
     found.push(
-      "- There's no article state file on this device. Turn on \"Sync all other types\" in Obsidian's Sync settings on every device, then wait for \"Fully synced\".",
+      "- There's no read state note on this device yet. It is written a few minutes after Obsidian opens, or when you mark something read.",
+    );
+  }
+  const deviceNotes = state.sourceFiles.filter((file) =>
+    /^Read state \(.+\)\.md$/.test(file.path.split("/").pop() ?? ""),
+  );
+  if (
+    state.status === "ok" &&
+    state.sourceFiles.length > 0 &&
+    !deviceNotes.some((file) => !file.isOwn)
+  ) {
+    found.push(
+      "- No other device's \"Read state (...).md\" note has arrived here. Update RSS Reader on every device, leave each open a few minutes, then check that the RSS Reader data folder is not excluded in Obsidian's Sync settings.",
     );
   }
   if (state.status === "unreadable") {
@@ -111,7 +123,7 @@ function suggestions(input: SyncCheckInput): string[] {
     state.entriesForUnknownFeeds === 0
   ) {
     found.push(
-      `- ${state.unreadWithNoEntryOnDisk} unread articles aren't in the file at all: the other device either never had them or its changes haven't arrived. Check "Sync all other types" is on for both devices, and compare "File last changed" on both.`,
+      `- ${state.unreadWithNoEntryOnDisk} unread articles aren't in the file at all: the other device either never had them or its changes haven't arrived. Compare "Files read" on both devices: each should list every device's "Read state (...).md" note.`,
     );
   }
   if (state.unreadAndUnreadOnDisk > 0) {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { decodeDeviceNote } from "../../../src/utils/device-note";
 import { App, type PluginManifest } from "obsidian";
 
 vi.mock("../../../src/modals/whats-new-modal", () => ({
@@ -27,7 +28,7 @@ const metadataFolder = ".rss-dashboard-data";
 const storageFolder = `${metadataFolder}/feeds`;
 const userStatePath = `${metadataFolder}/user-state.json`;
 /** The file this device writes; the shared file above is only read. */
-const ownStatePath = `${metadataFolder}/user-state.desktop-test.json`;
+const ownStatePath = `${metadataFolder}/Read state (desktop-test).md`;
 
 function manifest(): PluginManifest {
   return {
@@ -145,7 +146,7 @@ describe("importing a preferences file that carries feeds (issue #374)", () => {
     expect(plugin.settings.feeds.map((feed) => feed.feedId)).toEqual([
       "feed-kept",
     ]);
-    const written = JSON.parse(await adapter().read(ownStatePath)) as {
+    const written = decodeDeviceNote(await adapter().read(ownStatePath)) as {
       states: Record<string, { starred?: boolean }>;
     };
     expect(written.states["feed-left-out:feed-left-out-guid"]?.starred).toBe(
@@ -214,7 +215,7 @@ describe("importing a preferences file that carries feeds (issue #374)", () => {
       ]),
     );
     await vi.waitFor(async () => {
-      const written = JSON.parse(await adapter().read(ownStatePath)) as {
+      const written = decodeDeviceNote(await adapter().read(ownStatePath)) as {
         unrecognizedFeedSinceByFeedId?: Record<string, number>;
       };
       expect(written.unrecognizedFeedSinceByFeedId?.["feed-left-out"]).toEqual(
@@ -222,7 +223,7 @@ describe("importing a preferences file that carries feeds (issue #374)", () => {
       );
     });
 
-    const written = JSON.parse(await adapter().read(ownStatePath)) as {
+    const written = decodeDeviceNote(await adapter().read(ownStatePath)) as {
       states: Record<string, { starred?: boolean }>;
     };
     expect(written.states["feed-left-out:feed-left-out-guid"]?.starred).toBe(

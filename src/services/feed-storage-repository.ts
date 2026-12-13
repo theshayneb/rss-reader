@@ -20,6 +20,12 @@ import { trimSurroundingSlashes } from "../utils/folder-paths";
 import { settingsFingerprint } from "../utils/settings-fingerprint";
 import { stripDeviceState } from "../utils/device-state";
 import { BOOTSTRAP_KEYS } from "./shared-settings";
+import {
+  decodeDeviceNote,
+  deviceNoteKind,
+  deviceNoteName,
+  encodeDeviceNote,
+} from "../utils/device-note";
 import { getEffectiveDateMs } from "./feed-parser/feed-retention";
 
 const SHARD_VERSION = 1;
@@ -211,7 +217,11 @@ function mergeReadThroughMarks(
   }
 }
 
-/** `user-state.json`, or one device's `user-state.<deviceId>.json`. */
+/**
+ * `user-state.json`, or one device's `user-state.<deviceId>.json` from
+ * versions before 2.8.0. Both are still read, never written, so state an
+ * older version keeps writing is not lost.
+ */
 const USER_STATE_FILE_NAME = /^user-state(\.[A-Za-z0-9_-]+)?\.json$/;
 
 interface UserStateSource {
@@ -1997,12 +2007,23 @@ export class FeedStorageRepository {
     return normalizePath(folder.replace(/^\/+|\/+$/g, ""));
   }
 
-  /** The article state file this device writes. */
+  /**
+   * The article state file this device writes: its own Markdown note, which
+   * Obsidian Sync carries without "Sync all other types".
+   */
   public getOwnUserStatePath(settings: RssDashboardSettings): string {
     if (!this.deviceId) return this.getUserStatePath(settings);
     return normalizePath(
-      `${this.getUserStateFolder(settings)}/user-state.${this.deviceId}.json`,
+      `${this.getUserStateFolder(settings)}/${deviceNoteName("Read state", this.deviceId)}`,
     );
+  }
+
+  /** Whether this device has not written its own read state note yet. */
+  public async isOwnUserStateNoteMissing(
+    settings: RssDashboardSettings,
+  ): Promise<boolean> {
+    if (!this.deviceId || settings.storageMode !== "vault-shards-v2") return false;
+    return !(await this.app.vault.adapter.exists(this.getOwnUserStatePath(settings)));
   }
 
   /** Whether a path is one of the article state files this device reads. */
@@ -2013,10 +2034,9 @@ export class FeedStorageRepository {
     const normalized = normalizePath(path.replace(/^\/+|\/+$/g, ""));
     if (!this.deviceId) return normalized === this.getUserStatePath(settings);
     const folder = this.getUserStateFolder(settings);
-    return (
-      normalized.startsWith(`${folder}/`) &&
-      USER_STATE_FILE_NAME.test(normalized.slice(folder.length + 1))
-    );
+    if (!normalized.startsWith(`${folder}/`)) return false;
+    const name = normalized.slice(folder.length + 1);
+    return USER_STATE_FILE_NAME.test(name) || deviceNoteKind(name) === "Read state";
   }
 
   private async listUserStatePaths(
@@ -2116,7 +2136,7 @@ export class FeedStorageRepository {
 
     for (const path of await this.listUserStatePaths(settings)) {
       try {
-        const parsed = JSON.parse(
+        const parsed = decodeDeviceNote(
           await this.app.vault.adapter.read(path),
         ) as UserStateFile;
         if (!parsed || typeof parsed.states !== "object") {
@@ -2178,7 +2198,7 @@ export class FeedStorageRepository {
         try {
           if (!(await this.app.vault.adapter.exists(path))) return true;
           const onDisk = settingsFingerprint(
-            JSON.parse(await this.app.vault.adapter.read(path)),
+            decodeDeviceNote(await this.app.vault.adapter.read(path)),
           );
           if (onDisk !== this.lastSeenUserStateByPath.get(path)) return true;
         } catch {
@@ -2353,7 +2373,15 @@ export class FeedStorageRepository {
     return { states, unattributed };
   }
 
-  public async saveUserStateFromFeeds(settings: RssDashboardSettings): Promise<void> {
+  /**
+   * Saves article state. `writeOwnNoteIfMissing` writes this device's read
+   * state note even with no change made here, when it has none yet: the
+   * one-time move from the JSON files older versions wrote.
+   */
+  public async saveUserStateFromFeeds(
+    settings: RssDashboardSettings,
+    options?: { writeOwnNoteIfMissing?: boolean },
+  ): Promise<void> {
     // `user-state.json` is a durable store that gets updated, not rebuilt: an
     // item absent from memory (a feed that failed to hydrate, whose shard
     // hasn't synced yet, or whose item retention pruned) must not read as
@@ -2694,7 +2722,9 @@ export class FeedStorageRepository {
         ownBookkeeping(ownFile) !== ownBookkeeping(contents);
       // With no state file in the folder at all (a new data folder, or the
       // first device), this device's state is the only copy: write it.
-      const noFileYet = existing.status === "missing";
+      const noFileYet =
+        existing.status === "missing" ||
+        (options?.writeOwnNoteIfMissing === true && !ownFile);
       if (
         !hadLocalChange &&
         !noFileYet &&
@@ -2739,7 +2769,12 @@ export class FeedStorageRepository {
 
     this.lastUserStateFingerprint = settingsFingerprint(userStateFile);
     const writeUserState = () =>
-      this.app.vault.adapter.write(path, JSON.stringify(userStateFile, null, 2));
+      this.app.vault.adapter.write(
+        path,
+        this.deviceId
+          ? encodeDeviceNote("Read state", this.deviceId, userStateFile)
+          : JSON.stringify(userStateFile, null, 2),
+      );
     if (this.writeWrapper) {
       await this.writeWrapper(writeUserState);
     } else {

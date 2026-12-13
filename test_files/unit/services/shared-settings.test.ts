@@ -247,3 +247,42 @@ describe("several devices open at once", () => {
     expect(desktop.titles()).toEqual(expect.arrayContaining(["a", "b", "x", "y"]));
   });
 });
+
+describe("settings kept in a Markdown note per device", () => {
+  it("writes this device's settings as a note and reads it back", async () => {
+    const app = App.createMock();
+    const store = new SharedSettingsStore(app, "desktop-1");
+    const entries: Record<string, SharedEntry> = { "setting:refreshInterval": { v: 45, t: 1 } };
+
+    expect(await store.writeOwn(FOLDER, entries, null)).toBe(true);
+
+    expect(await app.vault.adapter.exists(`${FOLDER}/Settings (desktop-1).md`)).toBe(true);
+    expect(await app.vault.adapter.exists(`${FOLDER}/settings.desktop-1.json`)).toBe(false);
+    const read = await store.readAll(FOLDER);
+    expect(read.status === "ok" && read.ownFile?.entries).toEqual(entries);
+  });
+
+  it("still reads the JSON settings file an older version writes", async () => {
+    const app = App.createMock();
+    await app.vault.adapter.mkdir(FOLDER);
+    await app.vault.adapter.write(
+      `${FOLDER}/settings.tablet-1.json`,
+      JSON.stringify({
+        schemaVersion: 1,
+        entries: { "setting:refreshInterval": { v: 90, t: 5 } },
+      }),
+    );
+    const store = new SharedSettingsStore(app, "desktop-1");
+
+    const read = await store.readAll(FOLDER);
+
+    expect(read.status).toBe("ok");
+    if (read.status !== "ok") return;
+    expect(read.ownFile).toBeNull();
+    expect(read.sources).toEqual([
+      { entries: { "setting:refreshInterval": { v: 90, t: 5 } }, isOwn: false },
+    ]);
+    expect(store.isSettingsFilePath(FOLDER, `${FOLDER}/Settings (mobile-2).md`)).toBe(true);
+    expect(store.isSettingsFilePath(FOLDER, `${FOLDER}/Read state (mobile-2).md`)).toBe(false);
+  });
+});

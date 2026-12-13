@@ -4,6 +4,7 @@
  * folder it does.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { decodeDeviceNote } from "../../../src/utils/device-note";
 import { App, type PluginManifest } from "obsidian";
 
 import RssDashboardPlugin from "../../../main";
@@ -142,8 +143,8 @@ describe("moving storage to the Utilities/RSS Reader data folder", () => {
     expect(
       await adapter.exists("Utilities/RSS Reader/feeds/feed-1.json"),
     ).toBe(true);
-    const userState = JSON.parse(
-      await adapter.read("Utilities/RSS Reader/user-state.desktop-test.json"),
+    const userState = decodeDeviceNote(
+      await adapter.read("Utilities/RSS Reader/Read state (desktop-test).md"),
     ) as { states: Record<string, { read?: boolean; starred?: boolean }> };
     expect(Object.values(userState.states)[0]).toMatchObject({
       read: true,
@@ -264,7 +265,7 @@ describe("article state changed by another device", () => {
     const app = App.createMock();
     const { reload, modify } = await startWatching(app);
 
-    modify("Utilities/RSS Reader/user-state.desktop-test.json");
+    modify("Utilities/RSS Reader/Read state (desktop-test).md");
     await settle();
 
     expect(reload).not.toHaveBeenCalled();
@@ -320,5 +321,51 @@ describe("opening Obsidian writes nothing", () => {
 
     expect(plugin.saveData).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe("moving to per-device notes", () => {
+  function v2Data() {
+    return {
+      ...JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
+      storageMode: "vault-shards-v2",
+      storageFolder: "Utilities/RSS Reader/feeds",
+      metadataStorageFolder: "Utilities/RSS Reader",
+      feeds: [{ ...sampleFeed(), items: undefined }],
+    };
+  }
+  const writeNotes = (plugin: RssDashboardPlugin) =>
+    (
+      plugin as unknown as { writeMissingDeviceNotesWhenSettled(): Promise<void> }
+    ).writeMissingDeviceNotesWhenSettled();
+
+  it("writes this device's notes once Sync has settled, keeping the old files", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01T09:00:00Z"));
+    const app = App.createMock();
+    await app.vault.adapter.mkdir("Utilities/RSS Reader/feeds");
+    const oldStatePath = "Utilities/RSS Reader/user-state.desktop-test.json";
+    await app.vault.adapter.write(
+      oldStatePath,
+      JSON.stringify({
+        version: 3,
+        states: { "feed-1:https://example.com/1": { read: true, updatedAt: 1, changedAt: { read: 1 } } },
+      }),
+    );
+    const plugin = await launch(app, v2Data());
+
+    // Not settled yet: Obsidian opened moments ago.
+    await writeNotes(plugin);
+    expect(await app.vault.adapter.exists("Utilities/RSS Reader/Read state (desktop-test).md")).toBe(false);
+
+    vi.setSystemTime(new Date("2026-12-01T09:05:00Z"));
+    await writeNotes(plugin);
+
+    const note = decodeDeviceNote(
+      await app.vault.adapter.read("Utilities/RSS Reader/Read state (desktop-test).md"),
+    ) as { states: Record<string, { read?: boolean }> };
+    expect(note.states["feed-1:https://example.com/1"]).toMatchObject({ read: true });
+    expect(await app.vault.adapter.exists("Utilities/RSS Reader/Settings (desktop-test).md")).toBe(true);
+    expect(await app.vault.adapter.exists(oldStatePath)).toBe(true);
   });
 });

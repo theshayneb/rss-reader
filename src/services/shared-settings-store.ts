@@ -6,9 +6,18 @@ import {
   type SharedSettingsSource,
 } from "./shared-settings";
 import { settingsFingerprint } from "../utils/settings-fingerprint";
+import {
+  decodeDeviceNote,
+  deviceNoteKind,
+  deviceNoteName,
+  encodeDeviceNote,
+} from "../utils/device-note";
 
-/** `settings.<deviceId>.json`, one per device, in the data folder. */
-const SETTINGS_FILE_NAME = /^settings\.[A-Za-z0-9_-]+\.json$/;
+/**
+ * `settings.<deviceId>.json`, which versions before 2.8.0 wrote. Still read,
+ * never written: each device now writes its own `Settings (<deviceId>).md`.
+ */
+const LEGACY_SETTINGS_FILE_NAME = /^settings\.[A-Za-z0-9_-]+\.json$/;
 
 export type SharedSourcesResult =
   | { status: "ok"; sources: SharedSettingsSource[]; ownFile: SharedSettingsFile | null }
@@ -33,17 +42,16 @@ export class SharedSettingsStore {
 
   ownPath(metadataStorageFolder: string): string {
     return normalizePath(
-      `${this.folder(metadataStorageFolder)}/settings.${this.deviceId}.json`,
+      `${this.folder(metadataStorageFolder)}/${deviceNoteName("Settings", this.deviceId)}`,
     );
   }
 
   isSettingsFilePath(metadataStorageFolder: string, path: string): boolean {
     const folder = this.folder(metadataStorageFolder);
     const normalized = normalizePath(path.replace(/^\/+|\/+$/g, ""));
-    return (
-      normalized.startsWith(`${folder}/`) &&
-      SETTINGS_FILE_NAME.test(normalized.slice(folder.length + 1))
-    );
+    if (!normalized.startsWith(`${folder}/`)) return false;
+    const name = normalized.slice(folder.length + 1);
+    return LEGACY_SETTINGS_FILE_NAME.test(name) || deviceNoteKind(name) === "Settings";
   }
 
   async readAll(metadataStorageFolder: string): Promise<SharedSourcesResult> {
@@ -59,7 +67,7 @@ export class SharedSettingsStore {
     for (const path of files.map((file) => normalizePath(file)).sort()) {
       if (!this.isSettingsFilePath(metadataStorageFolder, path)) continue;
       try {
-        const parsed = JSON.parse(
+        const parsed = decodeDeviceNote(
           await this.app.vault.adapter.read(path),
         ) as SharedSettingsFile;
         if (!parsed || typeof parsed.entries !== "object") {
@@ -83,7 +91,7 @@ export class SharedSettingsStore {
     try {
       if (!(await this.app.vault.adapter.exists(normalized))) return true;
       const onDisk = settingsFingerprint(
-        JSON.parse(await this.app.vault.adapter.read(normalized)),
+        decodeDeviceNote(await this.app.vault.adapter.read(normalized)),
       );
       return onDisk !== this.lastSeenByPath.get(normalized);
     } catch {
@@ -114,7 +122,10 @@ export class SharedSettingsStore {
     }
     const path = this.ownPath(metadataStorageFolder);
     const write = () =>
-      this.app.vault.adapter.write(path, JSON.stringify(file, null, 2));
+      this.app.vault.adapter.write(
+        path,
+        encodeDeviceNote("Settings", this.deviceId, file),
+      );
     if (this.writeWrapper) await this.writeWrapper(write);
     else await write();
     this.lastSeenByPath.set(path, settingsFingerprint(file));

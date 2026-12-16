@@ -569,12 +569,24 @@ export class RssDashboardView extends ItemView {
    * @internal
    */
   public actionMarkAllAsRead(): void {
+    const feedUrls = new Set(
+      this.getFilteredArticles().map((article) => article.feedUrl),
+    );
     const count = this.updateFilteredArticleReadStatus(true);
+    // Also covers what other devices have that this one doesn't, even when
+    // nothing was unread here.
+    const recorded = this.plugin.noteMarkedAllRead(
+      this.settings.feeds.filter((feed) => feedUrls.has(feed.url)),
+    );
 
-    if (count > 0) {
+    if (count > 0 || recorded) {
       void this.plugin.saveSettings();
       this.scheduleRender();
+    }
+    if (count > 0) {
       new Notice(`Marked ${count} items as read`);
+    } else if (recorded) {
+      new Notice("Nothing unread here. Marked read on your other devices too.");
     } else {
       new Notice("No unread items in current view");
     }

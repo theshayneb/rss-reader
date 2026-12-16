@@ -127,4 +127,28 @@ describe("formatSyncCheckReport()", () => {
       formatSyncCheckReport(input({ unreadWithNoEntryOnDisk: 300 })),
     ).toContain("300 unread articles aren't in the file at all");
   });
+
+  it("says when a background-tasks device hasn't refreshed for hours", () => {
+    const report = formatSyncCheckReport(
+      input(
+        {},
+        {
+          checkedAt: new Date("2026-12-16T21:00:00Z"),
+          backgroundTasks: true,
+          syncSettled: false,
+          lastRefreshAt: Date.parse("2026-12-15T09:00:00Z"),
+        },
+      ),
+    );
+    expect(report).toContain("Background tasks on this device: on (waiting for Sync to settle)");
+    expect(report).toContain("hasn't refreshed in over 6 hours");
+  });
+
+  it("does not flag a phone, which only refreshes by hand", () => {
+    const report = formatSyncCheckReport(
+      input({}, { backgroundTasks: false, lastRefreshAt: null }),
+    );
+    expect(report).toContain("Background tasks on this device: off");
+    expect(report).not.toContain("hasn't refreshed");
+  });
 });

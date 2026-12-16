@@ -9,6 +9,12 @@ export interface SyncCheckInput {
   unloadedFeedCount: number;
   userState: UserStateDiskReport;
   checkedAt: Date;
+  /** Whether this device refreshes on its own. */
+  backgroundTasks?: boolean;
+  /** Whether Obsidian Sync looks caught up, which automatic refreshes wait for. */
+  syncSettled?: boolean;
+  /** When this device last finished refreshing every feed. */
+  lastRefreshAt?: number | null;
 }
 
 /**
@@ -29,6 +35,22 @@ export function formatSyncCheckReport(input: SyncCheckInput): string {
     `Version: ${input.version} (${input.isMobile ? "mobile" : "desktop"})`,
     `Checked: ${input.checkedAt.toLocaleString()}`,
     `Storage mode: ${input.storageMode}`,
+    ...(input.backgroundTasks === undefined
+      ? []
+      : [
+          `Background tasks on this device: ${input.backgroundTasks ? "on" : "off"}${
+            input.backgroundTasks
+              ? input.syncSettled
+                ? " (Sync caught up, refreshing)"
+                : " (waiting for Sync to settle)"
+              : ""
+          }`,
+          `Last full refresh here: ${
+            input.lastRefreshAt
+              ? new Date(input.lastRefreshAt).toLocaleString()
+              : "never"
+          }`,
+        ]),
     `Feeds folder: ${input.storageFolder}`,
     `Article state file: ${state.path} (${fileLine})`,
     `File last changed: ${
@@ -129,6 +151,16 @@ function suggestions(input: SyncCheckInput): string[] {
   if (state.unreadAndUnreadOnDisk > 0) {
     found.push(
       `- ${state.unreadAndUnreadOnDisk} unread articles are also unread in the file. If you marked them read, a save from a device that still had them unread replaced that.`,
+    );
+  }
+  if (
+    input.backgroundTasks === true &&
+    input.lastRefreshAt !== undefined &&
+    (!input.lastRefreshAt ||
+      input.checkedAt.getTime() - input.lastRefreshAt > 6 * 60 * 60 * 1000)
+  ) {
+    found.push(
+      "- This device runs background tasks but hasn't refreshed in over 6 hours, so other devices may have articles it doesn't. Refresh it by hand and check that Obsidian Sync isn't busy all the time.",
     );
   }
   if (found.length === 0) {

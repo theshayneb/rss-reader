@@ -807,6 +807,19 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
+  /**
+   * After "Mark all as read": every given feed that is now all read here is
+   * recorded as read up to this moment, so other devices also mark read the
+   * articles in it that only they have. The caller saves.
+   */
+  public noteMarkedAllRead(feeds: readonly Feed[]): boolean {
+    const feedIds = feeds
+      .filter((feed) => feed.feedId && feed.items.every((item) => item.read))
+      .map((feed) => feed.feedId as string);
+    this.feedStorageRepository.noteMarkedAllRead(feedIds);
+    return feedIds.length > 0;
+  }
+
   /** Background work may run: it is on here, and Obsidian Sync has caught up. */
   public canRunBackgroundWork(): boolean {
     return this.isBackgroundTasksEnabled() && this.syncSettle.isSettled();
@@ -2517,6 +2530,9 @@ export default class RssDashboardPlugin extends Plugin {
         this.settings,
       ),
       checkedAt: new Date(),
+      backgroundTasks: this.isBackgroundTasksEnabled(),
+      syncSettled: this.syncSettle.isSettled(),
+      lastRefreshAt: this.settings.lastGlobalRefreshCompletedAt ?? null,
     });
   }
 

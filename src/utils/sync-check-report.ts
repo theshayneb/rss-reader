@@ -77,11 +77,25 @@ export function formatSyncCheckReport(input: SyncCheckInput): string {
     `Unread here but read in the file: ${state.unreadButReadOnDisk}`,
     `Unread here with no entry in the file: ${state.unreadWithNoEntryOnDisk}`,
     `  ...of which the file has under another feed ID: ${state.unreadFoundUnderOtherFeedId}`,
+    ...(state.unreadNoEntryNoMark === undefined
+      ? []
+      : [
+          `  ...in a feed no device marked read through: ${state.unreadNoEntryNoMark}`,
+          `  ...published after the feed was marked read through: ${state.unreadNoEntryAfterMark ?? 0}`,
+          `  ...with no publish date: ${state.unreadNoEntryUndated ?? 0}`,
+          `  ...that the read-through point should have marked read: ${state.unreadNoEntryCovered ?? 0}`,
+        ]),
     `Unread here and unread in the file: ${state.unreadAndUnreadOnDisk}`,
     ...(state.samplesWithNoEntry.length > 0
       ? [
-          "Examples with no entry (feed | key):",
+          "Examples with no entry:",
           ...state.samplesWithNoEntry.map((sample) => `  ${sample}`),
+        ]
+      : []),
+    ...((state.samplesUnreadOnDisk ?? []).length > 0
+      ? [
+          "Examples unread in the file:",
+          ...(state.samplesUnreadOnDisk ?? []).map((sample) => `  ${sample}`),
         ]
       : []),
     "",

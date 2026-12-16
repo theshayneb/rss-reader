@@ -4045,6 +4045,32 @@ export default class RssDashboardPlugin extends Plugin {
     };
   }
 
+  /**
+   * A refresh trims each feed (item limit, auto-delete) while every article
+   * new to this device still looks unread, so "protect unread" keeps old
+   * articles that are in fact read elsewhere. Saving applies the synced read
+   * state; trimming again afterwards judges them by it.
+   */
+  private async applyRetentionAfterReadState(feedUrls: string[]): Promise<void> {
+    const urls = new Set(feedUrls);
+    let removed = false;
+    for (const feed of this.settings.feeds) {
+      if (!urls.has(feed.url)) continue;
+      const before = feed.items.length;
+      feed.items = applyFeedRetentionLimits(feed, {
+        protections: {
+          protectStarred: this.settings.protectStarred,
+          protectSaved: this.settings.protectSaved,
+          protectTagged: this.settings.protectTagged,
+          protectUnread: this.settings.protectUnread,
+        },
+        useFirstSeenDateFallback: this.settings.useFirstSeenDateFallback,
+      }).items;
+      if (feed.items.length !== before) removed = true;
+    }
+    if (removed) await this.saveSettings();
+  }
+
   private async refreshSingleFeed(
     feed: Feed,
     feedNoticeText: string,
@@ -4076,6 +4102,7 @@ export default class RssDashboardPlugin extends Plugin {
       this.settings.lastGlobalRefreshCompletedAt = Date.now();
     }
     await this.saveSettings();
+    await this.applyRetentionAfterReadState([feed.url]);
     this.autoRefreshScheduler?.reschedule();
     const view = await this.getActiveDashboardView();
     if (view) {
@@ -4204,6 +4231,9 @@ export default class RssDashboardPlugin extends Plugin {
         this.settings.lastGlobalRefreshCompletedAt = Date.now();
       }
       await this.saveSettings();
+      await this.applyRetentionAfterReadState(
+        feedsToRefresh.map((feed) => feed.url),
+      );
       this.autoRefreshScheduler?.reschedule();
       this.activeRefreshState.clear();
       this.isMultiFeedRefreshRunning = false;

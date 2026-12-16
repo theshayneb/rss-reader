@@ -3004,7 +3004,11 @@ describe("describeUserStateOnDisk()", () => {
       unreadAndUnreadOnDisk: 1,
       unreadWithNoEntryOnDisk: 1,
       unreadFoundUnderOtherFeedId: 1,
-      samplesWithNoEntry: ["Example Feed | feed-1:c"],
+      unreadNoEntryNoMark: 1,
+      samplesWithNoEntry: [
+        "Example Feed | Article 1 | published 2026-01-01 00:00, feed never marked read through",
+      ],
+      samplesUnreadOnDisk: [expect.stringMatching(/^Example Feed \| Article 1 \| unread since /)],
     });
   });
 

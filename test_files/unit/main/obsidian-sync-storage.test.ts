@@ -369,3 +369,58 @@ describe("moving to per-device notes", () => {
     expect(await app.vault.adapter.exists(oldStatePath)).toBe(true);
   });
 });
+
+describe("a hand refresh on the phone", () => {
+  it("drops old articles read on another device once their read state applies, even with unread protected", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T08:00:00Z"));
+    const app = App.createMock();
+    await app.vault.adapter.mkdir("Utilities/RSS Reader/feeds");
+    // The desktop read the old article.
+    await app.vault.adapter.write(
+      "Utilities/RSS Reader/Read state (desktop-other).md",
+      JSON.stringify({
+        version: 3,
+        states: {
+          "feed-1:https://example.com/old": {
+            read: true,
+            updatedAt: Date.parse("2026-12-16T21:00:00Z"),
+            changedAt: { read: Date.parse("2026-12-16T21:00:00Z") },
+          },
+        },
+      }),
+    );
+    const plugin = await launch(app, {
+      ...JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
+      storageMode: "vault-shards-v2",
+      storageFolder: "Utilities/RSS Reader/feeds",
+      metadataStorageFolder: "Utilities/RSS Reader",
+      protectUnread: true,
+      feeds: [{ ...sampleFeed(), items: undefined, autoDeleteDuration: 7 }],
+    });
+    // The refresh brought both back as new: the old one looked unread, so
+    // "protect unread" kept it past auto-delete.
+    const article = (guid: string, pubDate: string) => ({
+      ...sampleFeed().items[0],
+      guid: `https://example.com/${guid}`,
+      link: `https://example.com/${guid}`,
+      title: guid,
+      pubDate,
+      read: false,
+      starred: false,
+    });
+    plugin.settings.feeds[0].items = [
+      article("new", "2026-12-16T12:00:00Z"),
+      article("old", "2026-11-01T12:00:00Z"),
+    ];
+
+    await plugin.saveSettings();
+    await (
+      plugin as unknown as {
+        applyRetentionAfterReadState(urls: string[]): Promise<void>;
+      }
+    ).applyRetentionAfterReadState([plugin.settings.feeds[0].url]);
+
+    expect(plugin.settings.feeds[0].items.map((item) => item.title)).toEqual(["new"]);
+  });
+});

@@ -442,6 +442,16 @@ export interface UserStateDiskReport {
   unreadFoundUnderOtherFeedId: number;
   /** A few unread articles with no entry, as "feed title | key". */
   samplesWithNoEntry: string[];
+  /** Unread with no entry, in a feed no device has marked read through. */
+  unreadNoEntryNoMark?: number;
+  /** Unread with no entry, published after the feed's read-through point. */
+  unreadNoEntryAfterMark?: number;
+  /** Unread with no entry and no publish date to compare. */
+  unreadNoEntryUndated?: number;
+  /** Unread with no entry although the feed's read-through point covers it. */
+  unreadNoEntryCovered?: number;
+  /** A few articles unread in the file, as "feed | title | when it was marked unread". */
+  samplesUnreadOnDisk?: string[];
   /** Each article state file read, with per-device files. */
   sourceFiles: UserStateSourceFile[];
   /** Feeds with a read-through mark from any device. */
@@ -2278,6 +2288,11 @@ export class FeedStorageRepository {
       unreadAndUnreadOnDisk: 0,
       unreadFoundUnderOtherFeedId: 0,
       samplesWithNoEntry: [],
+      unreadNoEntryNoMark: 0,
+      unreadNoEntryAfterMark: 0,
+      unreadNoEntryUndated: 0,
+      unreadNoEntryCovered: 0,
+      samplesUnreadOnDisk: [],
       sourceFiles: [],
       readThroughFeedCount: 0,
     };
@@ -2314,7 +2329,10 @@ export class FeedStorageRepository {
       feedIdsByGuid.set(guid, [...(feedIdsByGuid.get(guid) ?? []), feedId]);
     }
 
+    const marks = file?.readThroughByFeedId ?? {};
+    const day = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
     for (const feed of settings.feeds) {
+      const mark = marks[feed.feedId ?? ""];
       for (const item of feed.items) {
         report.loadedItemCount++;
         if (item.read) continue;
@@ -2326,13 +2344,34 @@ export class FeedStorageRepository {
           if ((feedIdsByGuid.get(item.guid) ?? []).length > 0) {
             report.unreadFoundUnderOtherFeedId++;
           }
-          if (report.samplesWithNoEntry.length < 5) {
-            report.samplesWithNoEntry.push(`${feed.title} | ${key}`);
+          const dateMs = getEffectiveDateMs(item, settings.useFirstSeenDateFallback);
+          let why: string;
+          if (dateMs <= 0) {
+            report.unreadNoEntryUndated = (report.unreadNoEntryUndated ?? 0) + 1;
+            why = "no publish date";
+          } else if (!mark) {
+            report.unreadNoEntryNoMark = (report.unreadNoEntryNoMark ?? 0) + 1;
+            why = `published ${day(dateMs)}, feed never marked read through`;
+          } else if (dateMs > mark.through) {
+            report.unreadNoEntryAfterMark = (report.unreadNoEntryAfterMark ?? 0) + 1;
+            why = `published ${day(dateMs)}, after feed read through ${day(mark.through)}`;
+          } else {
+            report.unreadNoEntryCovered = (report.unreadNoEntryCovered ?? 0) + 1;
+            why = `published ${day(dateMs)}, covered by feed read through ${day(mark.through)} but still unread`;
+          }
+          if (report.samplesWithNoEntry.length < 8) {
+            report.samplesWithNoEntry.push(`${feed.title} | ${item.title} | ${why}`);
           }
         } else if (state.read) {
           report.unreadButReadOnDisk++;
         } else {
           report.unreadAndUnreadOnDisk++;
+          if ((report.samplesUnreadOnDisk ?? []).length < 5) {
+            const at = fieldChangedAt(state, "read", 0);
+            report.samplesUnreadOnDisk?.push(
+              `${feed.title} | ${item.title} | unread since ${at > 0 ? day(at) : "never marked"}`,
+            );
+          }
         }
       }
     }

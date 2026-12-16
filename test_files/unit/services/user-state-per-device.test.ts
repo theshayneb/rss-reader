@@ -562,3 +562,102 @@ describe("several devices open at once", () => {
     expect(tablet.article("a").read).toBe(true);
   });
 });
+
+describe("an article that reaches a phone before the desktop's read marks do", () => {
+  it("stays read when the phone's refresh tagged it before the desktop's note arrived", async () => {
+    // The desktop marks everything read at 23:30, on its own copy of the vault.
+    const desktopApp = App.createMock();
+    await desktopApp.vault.adapter.mkdir(`${FOLDER}/feeds`);
+    vi.setSystemTime(new Date("2026-12-14T23:30:00Z"));
+    const desktop = device(desktopApp, "desktop-1");
+    await desktop.repository.hydrateSettings(desktop.settings);
+    for (const guid of ["a", "b", "c"]) desktop.article(guid).read = true;
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings);
+    const desktopNotePath = `${FOLDER}/Read state (desktop-1).md`;
+    const desktopNote = await desktopApp.vault.adapter.read(desktopNotePath);
+
+    // Next morning the phone, still without that note, refreshes: the
+    // article arrives fresh, and an auto-tag rule tags it "Video".
+    vi.setSystemTime(new Date("2026-12-15T08:00:00Z"));
+    const phone = device(app, "mobile-1");
+    phone.settings.feeds[0].items = [];
+    await phone.repository.hydrateSettings(phone.settings);
+    phone.settings.feeds[0].items = [
+      { ...item("a"), tags: [{ name: "Video", color: "#f00" }] },
+    ];
+    await phone.repository.saveUserStateFromFeeds(phone.settings);
+
+    // The desktop's note arrives afterwards.
+    await app.vault.adapter.write(desktopNotePath, desktopNote);
+
+    const reloaded = device(app, "desktop-1");
+    await reloaded.repository.hydrateSettings(reloaded.settings);
+    expect(reloaded.article("a").read).toBe(true);
+    expect(reloaded.article("a").tags).toEqual([{ name: "Video", color: "#f00" }]);
+  });
+
+  it("repairs an entry an earlier version wrote that way", async () => {
+    const desktopAt = Date.parse("2026-12-14T23:30:00Z");
+    const phoneAt = Date.parse("2026-12-15T08:00:00Z");
+    const every = (at: number) => ({
+      read: at, starred: at, saved: at, tags: at, savedFilePath: at, playbackProgress: at,
+    });
+    await app.vault.adapter.write(
+      `${FOLDER}/Read state (mobile-1).md`,
+      JSON.stringify({
+        version: 3,
+        states: {
+          "feed-1:a": {
+            read: false,
+            starred: false,
+            saved: false,
+            tags: [{ name: "Video", color: "#f00" }],
+            updatedAt: phoneAt,
+            changedAt: every(phoneAt),
+          },
+        },
+      }),
+    );
+    await app.vault.adapter.write(
+      `${FOLDER}/Read state (desktop-2).md`,
+      JSON.stringify({
+        version: 3,
+        states: {
+          "feed-1:a": {
+            read: true,
+            starred: false,
+            saved: false,
+            updatedAt: desktopAt,
+            changedAt: { read: desktopAt },
+          },
+        },
+      }),
+    );
+
+    const desktop = device(app, "desktop-1");
+    await desktop.repository.hydrateSettings(desktop.settings);
+
+    expect(desktop.article("a").read).toBe(true);
+    expect(desktop.article("a").tags).toEqual([{ name: "Video", color: "#f00" }]);
+  });
+
+  it("still lets a real unread made on the phone win over an older read", async () => {
+    const desktop = device(app, "desktop-1");
+    await desktop.repository.hydrateSettings(desktop.settings);
+    vi.setSystemTime(new Date("2026-12-14T23:30:00Z"));
+    desktop.article("a").read = true;
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings);
+
+    vi.setSystemTime(new Date("2026-12-15T08:00:00Z"));
+    const phone = device(app, "mobile-1");
+    await phone.repository.hydrateSettings(phone.settings);
+    expect(phone.article("a").read).toBe(true);
+    phone.article("a").read = false;
+    phone.article("a").tags = [{ name: "Video", color: "#f00" }];
+    await phone.repository.saveUserStateFromFeeds(phone.settings);
+
+    const reloaded = device(app, "desktop-1");
+    await reloaded.repository.hydrateSettings(reloaded.settings);
+    expect(reloaded.article("a").read).toBe(false);
+  });
+});

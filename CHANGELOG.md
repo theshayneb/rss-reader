@@ -1,3 +1,13 @@
+## 2.8.2 - December 16, 2026 (RSS Reader)
+
+**Update every device.**
+
+### Fixes
+
+- **Mark all as read** (from the dashboard, the sidebar's menu, a folder, or a feed) now marks read, on every device, everything published in those feeds up to the moment you clicked, including articles that only another device has. Before, another device only treated as read articles up to the date of the newest article on the device where you clicked. If that device hadn't refreshed lately, a phone that had refreshed by hand kept hundreds of newer articles unread that the other device never had. Articles published after the click stay new. It also works when nothing is unread on the device where you click, so you can clear another device's backlog from the desktop.
+- An article shown read because another device had marked its whole feed read, and then marked unread here, now stays unread instead of flipping back to read on the next reload.
+- The sync check shows whether this device runs background tasks, whether Sync has settled, and when this device last refreshed everything, and warns when a background-tasks device hasn't refreshed in over 6 hours.
+
 ## 2.8.1 - December 16, 2026 (RSS Reader)
 
 **Update every device.** A device still on 2.8.0 can keep un-reading tagged articles on the others.

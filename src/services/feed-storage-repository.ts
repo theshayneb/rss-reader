@@ -703,6 +703,8 @@ export class FeedStorageRepository {
    * another device (issue #374). Held in memory only.
    */
   private pendingFeedRemovals = new Set<string>();
+  /** Feeds the user marked all read, by when, not yet recorded in a save. */
+  private pendingMarkedAllReadAt = new Map<string, number>();
   private writeWrapper?: <T>(fn: () => Promise<T>) => Promise<T>;
   /**
    * `${feedId}:${guid}` keys of items whose in-memory flags are known to
@@ -2408,6 +2410,19 @@ export class FeedStorageRepository {
   }
 
   /**
+   * Records that the user marked these feeds all read at `at`. The next save
+   * writes a read-through mark up to that moment, so every device also marks
+   * read the articles in them it has and this device never had, published
+   * before then. Only with per-device files.
+   */
+  public noteMarkedAllRead(feedIds: string[], at = Date.now()): void {
+    if (!this.deviceId) return;
+    for (const feedId of feedIds) {
+      if (feedId) this.pendingMarkedAllReadAt.set(feedId, at);
+    }
+  }
+
+  /**
    * Saves article state. `writeOwnNoteIfMissing` writes this device's read
    * state note even with no change made here, when it has none yet: the
    * one-time move from the JSON files older versions wrote.
@@ -2453,6 +2468,14 @@ export class FeedStorageRepository {
       this.deviceId && existing.status === "ok"
         ? cloneJson(existing.file.readThroughByFeedId ?? {})
         : {};
+    for (const [feedId, at] of this.pendingMarkedAllReadAt) {
+      const current = readThrough[feedId];
+      if (!current || at >= current.through) {
+        readThrough[feedId] = { through: at, recordedAt: at };
+        hadLocalChange = true;
+      }
+    }
+    this.pendingMarkedAllReadAt.clear();
     const currentFeedIds = new Set<string>();
     for (const feed of settings.feeds) {
       const feedId = feed.feedId ?? "";
@@ -2485,10 +2508,15 @@ export class FeedStorageRepository {
         // An article this device just marked unread (it was known as read)
         // is the user's edit: a read-through mark must not undo it.
         const known = this.knownUserStateByKey.get(key);
+        // Shown read because of a mark, then marked unread here before any
+        // save recorded that read.
+        const unreadAfterMark =
+          !item.read && known !== undefined && this.readThroughAppliedAt.has(key);
         const markedUnreadHere =
-          !item.read &&
-          known !== undefined &&
-          (JSON.parse(known) as unknown[])[0] === true;
+          unreadAfterMark ||
+          (!item.read &&
+            known !== undefined &&
+            (JSON.parse(known) as unknown[])[0] === true);
         if (!markedUnreadHere) applyReadThrough(item, baseline);
 
         // An item this session has never synced with persisted state (it
@@ -2533,8 +2561,16 @@ export class FeedStorageRepository {
         // Only the fields changed here are dated now; the rest keep when they
         // last changed, on whichever device, so they cannot outrank a newer
         // change in another device's file.
+        // What the user saw was read, so unread is the change made here.
+        const knownAsShown =
+          unreadAfterMark && knownState !== undefined
+            ? JSON.stringify([
+                true,
+                ...(JSON.parse(knownState) as unknown[]).slice(1),
+              ])
+            : knownState;
         const state = this.deviceId
-          ? mergeLocalUserStateChange(local, knownState, baseline, now)
+          ? mergeLocalUserStateChange(local, knownAsShown, baseline, now)
           : local;
         const markedAt = this.readThroughAppliedAt.get(key);
         if (markedAt !== undefined) {
@@ -2714,7 +2750,8 @@ export class FeedStorageRepository {
     if (
       existing.status === "missing" &&
       Object.keys(states).length === 0 &&
-      Object.keys(unattributed).length === 0
+      Object.keys(unattributed).length === 0 &&
+      Object.keys(readThrough).length === 0
     ) {
       settleRemovals();
       return;

@@ -176,6 +176,7 @@ describe("Dashboard multi-filter persistence (TDD)", () => {
     const plugin = {
       settings,
       saveSettings: vi.fn(async () => {}),
+      noteMarkedAllRead: vi.fn(() => true),
     };
 
     const leaf = { app } as unknown as import("obsidian").WorkspaceLeaf;
@@ -188,6 +189,7 @@ describe("Dashboard multi-filter persistence (TDD)", () => {
     expect(settings.feeds[0].items[0].read).toBe(true);
     expect(settings.feeds[0].items[1].read).toBe(true);
     expect(plugin.saveSettings).toHaveBeenCalledTimes(1);
+    expect(plugin.noteMarkedAllRead).toHaveBeenCalledWith(settings.feeds);
 
     (view as unknown as { activeStatusFilters: Set<string> }).activeStatusFilters.clear();
 

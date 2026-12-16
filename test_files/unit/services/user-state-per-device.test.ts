@@ -661,3 +661,54 @@ describe("an article that reaches a phone before the desktop's read marks do", (
     expect(reloaded.article("a").read).toBe(false);
   });
 });
+
+describe("mark all as read covers articles only another device has", () => {
+  const dated = (guid: string, iso: string) => ({ ...item(guid), pubDate: iso });
+
+  it("marks read, on the phone, articles the desktop never had that were published before the click", async () => {
+    // The desktop last refreshed days ago: it has only an older article.
+    vi.setSystemTime(new Date("2026-12-16T21:00:00Z"));
+    const desktop = device(app, "desktop-1");
+    desktop.settings.feeds[0].items = [dated("old", "2026-12-10T00:00:00Z")];
+    await desktop.repository.hydrateSettings(desktop.settings);
+    desktop.settings.feeds[0].items[0].read = true;
+    desktop.repository.noteMarkedAllRead(["feed-1"]);
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings);
+
+    // The phone refreshed by hand and has newer articles the desktop never saw.
+    const phone = device(app, "mobile-1");
+    phone.settings.feeds[0].items = [
+      dated("old", "2026-12-10T00:00:00Z"),
+      dated("yesterday", "2026-12-15T12:00:00Z"),
+      dated("after-click", "2026-12-16T22:00:00Z"),
+    ];
+    await phone.repository.hydrateSettings(phone.settings);
+
+    expect(phone.article("old").read).toBe(true);
+    expect(phone.article("yesterday").read).toBe(true);
+    // Published after the click: still new.
+    expect(phone.article("after-click").read).toBe(false);
+  });
+
+  it("lets the phone mark one of those articles unread again afterwards", async () => {
+    vi.setSystemTime(new Date("2026-12-16T21:00:00Z"));
+    const desktop = device(app, "desktop-1");
+    desktop.settings.feeds[0].items = [];
+    await desktop.repository.hydrateSettings(desktop.settings);
+    desktop.repository.noteMarkedAllRead(["feed-1"]);
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings);
+
+    vi.setSystemTime(new Date("2026-12-17T08:00:00Z"));
+    const phone = device(app, "mobile-1");
+    phone.settings.feeds[0].items = [dated("yesterday", "2026-12-15T12:00:00Z")];
+    await phone.repository.hydrateSettings(phone.settings);
+    expect(phone.article("yesterday").read).toBe(true);
+    phone.article("yesterday").read = false;
+    await phone.repository.saveUserStateFromFeeds(phone.settings);
+
+    const reloaded = device(app, "mobile-1");
+    reloaded.settings.feeds[0].items = [dated("yesterday", "2026-12-15T12:00:00Z")];
+    await reloaded.repository.hydrateSettings(reloaded.settings);
+    expect(reloaded.article("yesterday").read).toBe(false);
+  });
+});

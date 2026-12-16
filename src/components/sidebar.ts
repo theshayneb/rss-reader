@@ -2334,13 +2334,15 @@ export class Sidebar {
         .setIcon("check-circle")
         .onClick(() => {
           const allPaths = this.getAllDescendantFolderPaths(fullPath);
-          this.settings.feeds.forEach((feed) => {
-            if (feed.folder && allPaths.includes(feed.folder)) {
-              feed.items.forEach((item) => {
-                item.read = true;
-              });
-            }
+          const inFolder = this.settings.feeds.filter(
+            (feed) => feed.folder && allPaths.includes(feed.folder),
+          );
+          inFolder.forEach((feed) => {
+            feed.items.forEach((item) => {
+              item.read = true;
+            });
           });
+          this.plugin.noteMarkedAllRead(inFolder);
           void this.plugin.saveSettings().then(() => this.render());
         });
     });
@@ -3100,10 +3102,15 @@ export class Sidebar {
       });
     });
 
-    if (count > 0) {
+    const recorded = this.plugin.noteMarkedAllRead(this.settings.feeds);
+    if (count > 0 || recorded) {
       await this.plugin.saveSettings();
       this.render();
+    }
+    if (count > 0) {
       new Notice(`Marked ${count} items as read`);
+    } else if (recorded) {
+      new Notice("Nothing unread here. Marked read on your other devices too.");
     } else {
       new Notice("No unread items found");
     }
@@ -3942,6 +3949,7 @@ export class Sidebar {
           feed.items.forEach((item) => {
             item.read = true;
           });
+          this.plugin.noteMarkedAllRead([feed]);
           void this.plugin.saveSettings().then(() => this.render());
         });
     });

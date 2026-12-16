@@ -1,3 +1,12 @@
+## 2.8.3 - December 17, 2026 (RSS Reader)
+
+**Update every device.**
+
+### Fixes
+
+- A refresh no longer keeps hundreds of old articles that were already read on another device. A refresh trimmed each feed (item limit and auto-delete) while every article new to this device still looked unread, so with "protect unread articles" on, old articles the feed still lists were all kept. The feed is now trimmed again after the synced read state is applied.
+- The sync check explains each unread article it can't match: whether no device has marked its feed read through, whether it was published after that point, whether it has no publish date, or whether it should have been covered. It also shows examples of articles unread in the file, with when they were marked unread.
+
 ## 2.8.2 - December 16, 2026 (RSS Reader)
 
 **Update every device.**

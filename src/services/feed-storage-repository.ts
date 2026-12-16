@@ -135,6 +135,34 @@ function userStateFromFieldValues(
   return state;
 }
 
+/**
+ * Versions up to 2.8.0 dated every field of an article first seen in a
+ * refresh as just changed, so a tagged article's default "unread" could
+ * outrank another device's earlier read mark. Such an entry has all its
+ * fields dated at the same moment; its default-valued fields were never
+ * edited, so they count as dated 0. A real edit dates only the fields it
+ * changes.
+ */
+function withBlanketDefaultsUndated(state: ArticleUserState): ArticleUserState {
+  const times = USER_STATE_FIELDS.map((field) => state.changedAt?.[field]);
+  const first = times[0];
+  if (
+    typeof first !== "number" ||
+    first <= 0 ||
+    times.some((at) => at !== first)
+  ) {
+    return state;
+  }
+  const values = userStateFieldValues(state);
+  const defaults = userStateFieldValues(undefined);
+  const changedAt: Partial<Record<ArticleUserStateField, number>> = {};
+  USER_STATE_FIELDS.forEach((field, index) => {
+    changedAt[field] =
+      JSON.stringify(values[index]) === JSON.stringify(defaults[index]) ? 0 : first;
+  });
+  return { ...state, changedAt };
+}
+
 /** When a field of an entry last changed, falling back to the whole entry. */
 function fieldChangedAt(
   state: ArticleUserState,
@@ -163,11 +191,16 @@ function mergeLocalUserStateChange(
   const baselineValues = baseline ? userStateFieldValues(baseline) : undefined;
   const values: unknown[] = [];
   const changedAt: Partial<Record<ArticleUserStateField, number>> = {};
+  const defaults = userStateFieldValues(undefined);
 
   USER_STATE_FIELDS.forEach((field, index) => {
-    const changedHere =
-      !knownValues ||
-      JSON.stringify(localValues[index]) !== JSON.stringify(knownValues[index]);
+    // With nothing known about the article before (it arrived in a refresh
+    // this session), a field still at its default, such as unread, is no
+    // edit: it must not outrank a read mark another device made earlier
+    // that has not arrived yet.
+    const changedHere = knownValues
+      ? JSON.stringify(localValues[index]) !== JSON.stringify(knownValues[index])
+      : JSON.stringify(localValues[index]) !== JSON.stringify(defaults[index]);
     if (changedHere) {
       values[index] = localValues[index];
       changedAt[field] = now;
@@ -256,7 +289,8 @@ export function mergeUserStateSources(sources: UserStateSource[]): UserStateFile
       cloneJson(isMigrated ? (file.unattributedLegacyStates ?? {}) : file.states),
     );
     if (!isMigrated) continue;
-    for (const [key, state] of Object.entries(file.states)) {
+    for (const [key, stored] of Object.entries(file.states)) {
+      const state = withBlanketDefaultsUndated(stored);
       const values = userStateFieldValues(state);
       const best = newest.get(key) ?? { values: [], changedAt: {} };
       USER_STATE_FIELDS.forEach((field, index) => {

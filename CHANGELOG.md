@@ -1,3 +1,12 @@
+## 2.8.1 - December 16, 2026 (RSS Reader)
+
+**Update every device.** A device still on 2.8.0 can keep un-reading tagged articles on the others.
+
+### Fixes
+
+- Fixed tagged articles (such as ones an auto-tag rule marks "Video") coming back unread after you marked them read on another device. When a device's refresh brought in an article it hadn't seen yet, and a tag was added to it, the device recorded every part of that article's state as just edited, including "unread". If your read marks from another device hadn't reached that device yet, that newer "unread" then won everywhere. Now only what was actually set (the tag) counts as an edit.
+- Entries that earlier versions already wrote this way are repaired when read: their default values ("unread", "not starred", "not saved") no longer count as edits, so the earlier read marks win again.
+
 ## 2.8.0 - December 13, 2026 (RSS Reader)
 
 **Update every device.** Until a device updates, its read marks stay in the old JSON files and may not reach the others.

@@ -1034,10 +1034,34 @@ export class FeedStorageRepository {
           }
         }
       }
+      this.forgetAbsentItems(settings);
     }
 
     this.capturePersistedState(settings);
     return { didChange: didAssignFeedIds, shardCount, userStateLoaded };
+  }
+
+  /**
+   * Forgets what this device knew about articles it no longer holds. One
+   * that comes back later (a refresh fetching it again after auto-delete or
+   * the item limit trimmed it) arrives as a fresh, unread copy: compared with
+   * a remembered "read", that looked like the user marking it unread, dated
+   * now, and undid every device's read mark. Forgotten, it takes its state
+   * from the synced files instead.
+   */
+  private forgetAbsentItems(settings: RssDashboardSettings): void {
+    const present = new Set<string>();
+    for (const feed of settings.feeds) {
+      for (const item of feed.items) {
+        present.add(userStateKey(feed.feedId ?? "", item.guid));
+      }
+    }
+    for (const key of [...this.knownUserStateByKey.keys()]) {
+      if (!present.has(key)) this.knownUserStateByKey.delete(key);
+    }
+    for (const key of [...this.readThroughAppliedAt.keys()]) {
+      if (!present.has(key)) this.readThroughAppliedAt.delete(key);
+    }
   }
 
   public async persistSettings(
@@ -2665,6 +2689,8 @@ export class FeedStorageRepository {
         }
       }
     }
+
+    this.forgetAbsentItems(settings);
 
     // A feed loses its article state immediately only when this device removed
     // it. A feed merely absent from this device's list may still be listed on

@@ -1,3 +1,12 @@
+## 2.8.4 - December 17, 2026 (RSS Reader)
+
+**Update every device, then tap Mark all as read once** (see below).
+
+### Fixes
+
+- Fixed refreshes marking thousands of old articles unread on every device. When a refresh dropped a read article (auto-delete or the item limit) and a later refresh fetched it again from the feed, the device still remembered it as read, so the fresh, unread copy looked like you marking it unread just then. That newer "unread" beat every device's read marks. A device now forgets articles it no longer holds, and one that returns takes its read state from the synced notes.
+- Articles already marked unread this way stay unread until you mark them read again: on any device, use **Mark all as read** once with all articles showing. That marks read, on every device, everything published up to that moment.
+
 ## 2.8.3 - December 17, 2026 (RSS Reader)
 
 **Update every device.**

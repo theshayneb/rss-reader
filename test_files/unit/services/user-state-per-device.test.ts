@@ -712,3 +712,30 @@ describe("mark all as read covers articles only another device has", () => {
     expect(reloaded.article("yesterday").read).toBe(false);
   });
 });
+
+describe("an article that leaves this device and comes back in a refresh", () => {
+  it("is not recorded as marked unread when it returns as a fresh copy", async () => {
+    vi.setSystemTime(new Date("2026-12-16T19:59:00Z"));
+    const phone = device(app, "mobile-1");
+    await phone.repository.hydrateSettings(phone.settings);
+    phone.article("a").read = true;
+    await phone.repository.saveUserStateFromFeeds(phone.settings);
+
+    // A refresh trims article a away (auto-delete: it is read and old)...
+    vi.setSystemTime(new Date("2026-12-16T21:54:00Z"));
+    phone.settings.feeds[0].items = phone.settings.feeds[0].items.filter(
+      (entry) => entry.guid !== "a",
+    );
+    await phone.repository.saveUserStateFromFeeds(phone.settings);
+
+    // ...and the next brings it back from the feed as a fresh, unread copy.
+    vi.setSystemTime(new Date("2026-12-16T21:59:00Z"));
+    phone.settings.feeds[0].items.push(item("a"));
+    await phone.repository.saveUserStateFromFeeds(phone.settings);
+
+    expect(phone.article("a").read).toBe(true);
+    const reloaded = device(app, "desktop-1");
+    await reloaded.repository.hydrateSettings(reloaded.settings);
+    expect(reloaded.article("a").read).toBe(true);
+  });
+});

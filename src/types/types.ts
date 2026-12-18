@@ -472,6 +472,8 @@ export interface ArticleUserState {
 
 export interface UserStateFile {
   version: number;
+  /** The RSS Reader version that wrote this file, for the sync check. */
+  writtenByVersion?: string;
   states: Record<string, ArticleUserState>;
   /**
    * Bare-GUID state from a pre-#278 `user-state.json` that has not yet been

@@ -452,6 +452,11 @@ export interface UserStateDiskReport {
   unreadNoEntryCovered?: number;
   /** A few articles unread in the file, as "feed | title | when it was marked unread". */
   samplesUnreadOnDisk?: string[];
+  /**
+   * Unread here and unread in the file, counted by the file whose entry
+   * decided it (the device that recorded the unread).
+   */
+  unreadOnDiskBySource?: Record<string, number>;
   /** Each article state file read, with per-device files. */
   sourceFiles: UserStateSourceFile[];
   /** Feeds with a read-through mark from any device. */
@@ -465,6 +470,8 @@ export interface UserStateSourceFile {
   entryCount: number;
   isOwn: boolean;
   unreadable?: boolean;
+  /** The RSS Reader version that wrote it, when recorded (2.8.5 and later). */
+  version?: string;
 }
 
 export function normalizeFolderPath(path: string): string {
@@ -713,6 +720,7 @@ export class FeedStorageRepository {
    * another device (issue #374). Held in memory only.
    */
   private pendingFeedRemovals = new Set<string>();
+  private appVersion?: string;
   /** Feeds the user marked all read, by when, not yet recorded in a save. */
   private pendingMarkedAllReadAt = new Map<string, number>();
   private writeWrapper?: <T>(fn: () => Promise<T>) => Promise<T>;
@@ -768,6 +776,8 @@ export class FeedStorageRepository {
        * write.
        */
       canWriteFeedContent?: () => boolean;
+      /** This plugin's version, recorded in this device's read state note. */
+      appVersion?: string;
     },
   ) {
     this.app = app;
@@ -775,6 +785,7 @@ export class FeedStorageRepository {
     this.onUserStateHealthChange = options?.onUserStateHealthChange;
     this.deviceId = options?.deviceId;
     this.canWriteFeedContent = options?.canWriteFeedContent;
+    this.appVersion = options?.appVersion;
   }
 
   public isUserStateUnreadable(): boolean {
@@ -2154,6 +2165,8 @@ export class FeedStorageRepository {
         latestModifiedAt?: number | null;
         sourceCount?: number;
         sourceFiles?: UserStateSourceFile[];
+        /** Each device file as read, by path. */
+        filesByPath?: Map<string, UserStateFile>;
       }
   > {
     if (this.deviceId) {
@@ -2196,8 +2209,10 @@ export class FeedStorageRepository {
         latestModifiedAt: number | null;
         sourceCount: number;
         sourceFiles: UserStateSourceFile[];
+        filesByPath: Map<string, UserStateFile>;
       }
   > {
+    const filesByPath = new Map<string, UserStateFile>();
     const ownPath = this.getOwnUserStatePath(settings);
     const sourceFiles: UserStateSourceFile[] = [];
     const sources: UserStateSource[] = [];
@@ -2225,7 +2240,11 @@ export class FeedStorageRepository {
           modifiedAt,
           entryCount: Object.keys(parsed.states).length,
           isOwn: path === ownPath,
+          ...(typeof parsed.writtenByVersion === "string"
+            ? { version: parsed.writtenByVersion }
+            : {}),
         });
+        filesByPath.set(path, parsed);
       } catch (e) {
         if (path === ownPath) {
           storageError("Failed to parse this device's user-state file", e);
@@ -2244,6 +2263,7 @@ export class FeedStorageRepository {
       latestModifiedAt,
       sourceCount: sources.length,
       sourceFiles,
+      filesByPath,
     };
   }
 
@@ -2317,6 +2337,7 @@ export class FeedStorageRepository {
       unreadNoEntryUndated: 0,
       unreadNoEntryCovered: 0,
       samplesUnreadOnDisk: [],
+      unreadOnDiskBySource: {},
       sourceFiles: [],
       readThroughFeedCount: 0,
     };
@@ -2324,6 +2345,21 @@ export class FeedStorageRepository {
     // Read without recording the files as seen, so the watcher still
     // reloads for them.
     const result = await this.readUserState(settings, false);
+    const filesByPath =
+      result.status === "ok" ? (result.filesByPath ?? new Map<string, UserStateFile>()) : new Map<string, UserStateFile>();
+    /** The device file whose entry set this article's unread, by name. */
+    const unreadSource = (key: string, at: number): string => {
+      for (const [sourcePath, sourceFile] of filesByPath) {
+        const entry = sourceFile.states?.[key];
+        if (entry && !entry.read && fieldChangedAt(entry, "read", 0) === at) {
+          const name = sourcePath.split("/").pop() ?? sourcePath;
+          return sourceFile.writtenByVersion
+            ? `${name} (${sourceFile.writtenByVersion})`
+            : name;
+        }
+      }
+      return "unknown";
+    };
     let file: UserStateFile | null = null;
     report.status = result.status;
     if (result.status === "ok") {
@@ -2390,10 +2426,13 @@ export class FeedStorageRepository {
           report.unreadButReadOnDisk++;
         } else {
           report.unreadAndUnreadOnDisk++;
+          const at = fieldChangedAt(state, "read", 0);
+          const source = at > 0 ? unreadSource(key, at) : "never marked read";
+          const bySource = (report.unreadOnDiskBySource ??= {});
+          bySource[source] = (bySource[source] ?? 0) + 1;
           if ((report.samplesUnreadOnDisk ?? []).length < 5) {
-            const at = fieldChangedAt(state, "read", 0);
             report.samplesUnreadOnDisk?.push(
-              `${feed.title} | ${item.title} | unread since ${at > 0 ? day(at) : "never marked"}`,
+              `${feed.title} | ${item.title} | unread since ${at > 0 ? day(at) : "never marked"}, by ${source}`,
             );
           }
         }
@@ -2824,6 +2863,7 @@ export class FeedStorageRepository {
 
     const contents: UserStateFile = {
       version: USER_STATE_KEY_VERSION,
+      ...(this.appVersion ? { writtenByVersion: this.appVersion } : {}),
       states,
       ...(Object.keys(unattributed).length > 0
         ? { unattributedLegacyStates: unattributed }

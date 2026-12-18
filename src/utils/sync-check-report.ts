@@ -61,7 +61,7 @@ export function formatSyncCheckReport(input: SyncCheckInput): string {
           "Files read:",
           ...state.sourceFiles.map(
             (file) =>
-              `  ${file.path.split("/").pop() ?? file.path}${file.isOwn ? " (this device)" : ""}: ${
+              `  ${file.path.split("/").pop() ?? file.path}${file.isOwn ? " (this device)" : ""}${file.version ? `, version ${file.version}` : ""}: ${
                 file.unreadable
                   ? "UNREADABLE, skipped"
                   : `${file.entryCount} entries, changed ${new Date(file.modifiedAt).toLocaleString()}`
@@ -90,6 +90,14 @@ export function formatSyncCheckReport(input: SyncCheckInput): string {
       ? [
           "Examples with no entry:",
           ...state.samplesWithNoEntry.map((sample) => `  ${sample}`),
+        ]
+      : []),
+    ...(Object.keys(state.unreadOnDiskBySource ?? {}).length > 0
+      ? [
+          "Unread in the file, by the device file that recorded it:",
+          ...Object.entries(state.unreadOnDiskBySource ?? {})
+            .sort((a, b) => b[1] - a[1])
+            .map(([source, count]) => `  ${source}: ${count}`),
         ]
       : []),
     ...((state.samplesUnreadOnDisk ?? []).length > 0

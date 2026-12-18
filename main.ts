@@ -402,6 +402,7 @@ export default class RssDashboardPlugin extends Plugin {
     this.feedStorageRepository = new FeedStorageRepository(app, {
       deviceId,
       canWriteFeedContent: () => this.isBackgroundTasksEnabled(),
+      appVersion: manifest.version,
       writeWrapper: (fn) => this.writeWithWatcherSuppressed(fn),
       onUserStateHealthChange: () => {
         void this.notifyRefreshStatusChanged();

@@ -739,3 +739,30 @@ describe("an article that leaves this device and comes back in a refresh", () =>
     expect(reloaded.article("a").read).toBe(true);
   });
 });
+
+describe("the sync check names the device behind each unread", () => {
+  it("counts unread articles by the device note that recorded them, with its version", async () => {
+    vi.setSystemTime(new Date("2026-12-18T19:14:00Z"));
+    const desktopSettings = device(app, "desktop-1").settings;
+    const desktopRepository = new FeedStorageRepository(app, {
+      deviceId: "desktop-1",
+      appVersion: "2.8.5",
+    });
+    await desktopRepository.hydrateSettings(desktopSettings);
+    desktopSettings.feeds[0].items[0].read = true;
+    await desktopRepository.saveUserStateFromFeeds(desktopSettings);
+    vi.setSystemTime(new Date("2026-12-18T22:09:00Z"));
+    desktopSettings.feeds[0].items[0].read = false;
+    await desktopRepository.saveUserStateFromFeeds(desktopSettings);
+
+    const phone = device(app, "mobile-1");
+    await phone.repository.hydrateSettings(phone.settings);
+    const report = await phone.repository.describeUserStateOnDisk(phone.settings);
+
+    expect(report.unreadOnDiskBySource).toEqual({ "Read state (desktop-1).md (2.8.5)": 1 });
+    expect(report.sourceFiles).toEqual([
+      expect.objectContaining({ path: `${FOLDER}/Read state (desktop-1).md`, version: "2.8.5" }),
+    ]);
+    expect(report.samplesUnreadOnDisk?.[0]).toContain("by Read state (desktop-1).md (2.8.5)");
+  });
+});

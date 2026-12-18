@@ -1,3 +1,10 @@
+## 2.8.5 - December 18, 2026 (RSS Reader)
+
+### Sync check
+
+- Each device's read state note now records the RSS Reader version that wrote it, and the sync check shows it next to each note. A device still on an old version is easy to spot.
+- For articles unread in the merged read state, the sync check now names the device note that recorded each unread, counted per device, so a device that keeps marking articles unread can be found.
+
 ## 2.8.4 - December 17, 2026 (RSS Reader)
 
 **Update every device, then tap Mark all as read once** (see below).

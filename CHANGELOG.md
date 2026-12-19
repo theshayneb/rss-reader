@@ -1,3 +1,12 @@
+## 2.8.6 - December 19, 2026 (RSS Reader)
+
+**Update every device, then tap Mark all as read once** (see below).
+
+### Fixes
+
+- Fixed the device that runs background tasks marking hundreds of articles unread on every device. A refresh put back its copy of each feed from when it started, so read marks that arrived while it ran (from another device, or tapped here) were overwritten with "unread", and that looked like you marking those articles unread just then. A refresh now keeps the read, starred, saved and tag state the feed has when it finishes.
+- Articles already marked unread this way stay unread until you mark them read again: on any device, use **Mark all as read** once with all articles showing.
+
 ## 2.8.5 - December 18, 2026 (RSS Reader)
 
 ### Sync check

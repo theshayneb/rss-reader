@@ -3999,8 +3999,44 @@ export default class RssDashboardPlugin extends Plugin {
       if (!storedFeed) {
         return;
       }
+      // The refresh built its items from the feed as it was when it
+      // started. Read marks that arrived meanwhile (another device's, loaded
+      // by a reload, or the user's here) are in the stored items: keep them,
+      // or the stale copy reads as the user marking those articles unread.
+      const currentByGuid = new Map(
+        storedFeed.items.map((item) => [item.guid, item]),
+      );
+      const items = updatedFeed.items.map((item) => {
+        const current = currentByGuid.get(item.guid);
+        if (!current || current === item) return item;
+        const merged: FeedItem = {
+          ...item,
+          read: current.read,
+          starred: current.starred,
+          saved: current.saved,
+        };
+        // Keep the current tags, plus any auto-tags the refresh applied.
+        const keptTags = current.tags ?? [];
+        const addedTags = (item.tags ?? []).filter(
+          (tag) =>
+            !keptTags.some(
+              (kept) => kept.name.toLowerCase() === tag.name.toLowerCase(),
+            ),
+        );
+        if (current.tags || addedTags.length > 0) {
+          merged.tags = [...keptTags, ...addedTags];
+        } else {
+          delete merged.tags;
+        }
+        if (current.savedFilePath) merged.savedFilePath = current.savedFilePath;
+        else delete merged.savedFilePath;
+        if (current.playbackProgress) merged.playbackProgress = current.playbackProgress;
+        else delete merged.playbackProgress;
+        return merged;
+      });
       this.settings.feeds[index] = {
         ...updatedFeed,
+        items,
         feedId: updatedFeed.feedId ?? storedFeed.feedId,
         excludeFromRefresh:
           updatedFeed.excludeFromRefresh ?? storedFeed.excludeFromRefresh,

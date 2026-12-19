@@ -424,3 +424,45 @@ describe("a hand refresh on the phone", () => {
     expect(plugin.settings.feeds[0].items.map((item) => item.title)).toEqual(["new"]);
   });
 });
+
+describe("read marks that arrive while a refresh is running", () => {
+  it("are kept when the refresh finishes with its older copy of the feed", async () => {
+    const app = App.createMock();
+    await app.vault.adapter.mkdir("Utilities/RSS Reader/feeds");
+    const plugin = await launch(app, {
+      ...JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
+      storageMode: "vault-shards-v2",
+      storageFolder: "Utilities/RSS Reader/feeds",
+      metadataStorageFolder: "Utilities/RSS Reader",
+      feeds: [{ ...sampleFeed(), items: undefined }],
+    });
+    const article = (guid: string, read: boolean) => ({
+      ...sampleFeed().items[0],
+      guid: `https://example.com/${guid}`,
+      link: `https://example.com/${guid}`,
+      title: guid,
+      read,
+      starred: false,
+    });
+    // The refresh starts from the feed as it was: "old" unread.
+    plugin.settings.feeds[0].items = [article("old", false)];
+    const feedAtStart = plugin.settings.feeds[0];
+    const refreshed = {
+      ...feedAtStart,
+      items: [article("new", false), { ...feedAtStart.items[0] }],
+    };
+
+    // Meanwhile the phone's read mark arrives and a reload shows "old" read.
+    plugin.settings.feeds[0] = { ...feedAtStart, items: [article("old", true)] };
+
+    (
+      plugin as unknown as {
+        finalizeRefreshAttempt(feed: unknown, updated: unknown): void;
+      }
+    ).finalizeRefreshAttempt(feedAtStart, refreshed);
+
+    const items = plugin.settings.feeds[0].items;
+    expect(items.find((entry) => entry.title === "old")?.read).toBe(true);
+    expect(items.find((entry) => entry.title === "new")?.read).toBe(false);
+  });
+});

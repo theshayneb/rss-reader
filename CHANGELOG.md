@@ -1,3 +1,12 @@
+## 2.8.7 - December 20, 2026 (RSS Reader)
+
+**Update every device, then tap Mark all as read once** (see below).
+
+### Fixes
+
+- Fixed devices marking old articles unread on every device by themselves. A device now saves an article as unread only when you mark it unread (the article's toggle, its menu, or Mark all as unread). Any other way an article it knew as read came to show unread, such as a refresh or reload working from an older copy, is ignored and the article stays read.
+- Articles already marked unread this way stay unread until you mark them read again: on any device, use **Mark all as read** once with all articles showing.
+
 ## 2.8.6 - December 19, 2026 (RSS Reader)
 
 **Update every device, then tap Mark all as read once** (see below).

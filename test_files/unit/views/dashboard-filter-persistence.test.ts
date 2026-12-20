@@ -177,6 +177,7 @@ describe("Dashboard multi-filter persistence (TDD)", () => {
       settings,
       saveSettings: vi.fn(async () => {}),
       noteMarkedAllRead: vi.fn(() => true),
+      noteMarkedUnread: vi.fn(),
     };
 
     const leaf = { app } as unknown as import("obsidian").WorkspaceLeaf;

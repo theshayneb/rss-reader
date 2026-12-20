@@ -609,18 +609,19 @@ export class RssDashboardView extends ItemView {
   }
 
   private updateFilteredArticleReadStatus(read: boolean): number {
-    let count = 0;
+    const changed: FeedItem[] = [];
 
     this.getFilteredArticles().forEach((article) => {
       const backingArticle = this.findBackingArticleForDisplayItem(article);
       if (backingArticle && backingArticle.read !== read) {
         backingArticle.read = read;
         article.read = read;
-        count++;
+        changed.push(backingArticle);
       }
     });
 
-    return count;
+    if (!read) this.plugin.noteMarkedUnread(changed);
+    return changed.length;
   }
 
   /**

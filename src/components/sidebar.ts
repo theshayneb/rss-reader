@@ -12,6 +12,7 @@ import {
 import {
   Feed,
   Folder,
+  FeedItem,
   Tag,
   RssDashboardSettings,
   FeedKeywordRulesSettings,
@@ -1924,16 +1925,18 @@ export class Sidebar {
   }
 
   private markSelectionReadStatus(read: boolean): void {
-    let count = 0;
+    const changed: FeedItem[] = [];
 
     for (const feed of this.getEffectiveSelectedFeeds()) {
       for (const item of feed.items) {
         if (item.read !== read) {
           item.read = read;
-          count++;
+          changed.push(item);
         }
       }
     }
+    if (!read) this.plugin.noteMarkedUnread(changed);
+    const count = changed.length;
 
     if (count > 0) {
       new Notice(`Marked ${count} items as ${read ? "read" : "unread"}`);
@@ -3117,15 +3120,17 @@ export class Sidebar {
   }
 
   private async markAllReadAsUnread(): Promise<void> {
-    let count = 0;
+    const changed: FeedItem[] = [];
     this.settings.feeds.forEach((feed) => {
       feed.items.forEach((item) => {
         if (item.read) {
           item.read = false;
-          count++;
+          changed.push(item);
         }
       });
     });
+    this.plugin.noteMarkedUnread(changed);
+    const count = changed.length;
 
     if (count > 0) {
       await this.plugin.saveSettings();

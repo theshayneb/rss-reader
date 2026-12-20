@@ -723,6 +723,13 @@ export class FeedStorageRepository {
   private appVersion?: string;
   /** Feeds the user marked all read, by when, not yet recorded in a save. */
   private pendingMarkedAllReadAt = new Map<string, number>();
+  /**
+   * Articles the user marked unread here, not yet recorded in a save. Only
+   * these are recorded as unread: any other article that reads unread here
+   * while this device last knew it as read is a stale copy (a refresh or
+   * reload that started before a read mark arrived), not the user's edit.
+   */
+  private pendingMarkedUnread = new Set<string>();
   private writeWrapper?: <T>(fn: () => Promise<T>) => Promise<T>;
   /**
    * `${feedId}:${guid}` keys of items whose in-memory flags are known to
@@ -2517,6 +2524,13 @@ export class FeedStorageRepository {
    * read the articles in them it has and this device never had, published
    * before then. Only with per-device files.
    */
+  /** Records that the user marked these articles unread here. */
+  public noteMarkedUnread(feedId: string, guids: readonly string[]): void {
+    for (const guid of guids) {
+      this.pendingMarkedUnread.add(userStateKey(feedId, guid));
+    }
+  }
+
   public noteMarkedAllRead(feedIds: string[], at = Date.now()): void {
     if (!this.deviceId) return;
     for (const feedId of feedIds) {
@@ -2610,15 +2624,20 @@ export class FeedStorageRepository {
         // An article this device just marked unread (it was known as read)
         // is the user's edit: a read-through mark must not undo it.
         const known = this.knownUserStateByKey.get(key);
-        // Shown read because of a mark, then marked unread here before any
-        // save recorded that read.
-        const unreadAfterMark =
-          !item.read && known !== undefined && this.readThroughAppliedAt.has(key);
-        const markedUnreadHere =
-          unreadAfterMark ||
-          (!item.read &&
-            known !== undefined &&
-            (JSON.parse(known) as unknown[])[0] === true);
+        const knownRead =
+          known !== undefined && (JSON.parse(known) as unknown[])[0] === true;
+        let markedUnreadHere: boolean;
+        if (this.deviceId) {
+          markedUnreadHere = !item.read && this.pendingMarkedUnread.has(key);
+          if (!item.read && !markedUnreadHere && knownRead) {
+            // Known here as read, and the user did not mark it unread: this
+            // copy is stale. Recording it would mark the article unread on
+            // every device.
+            item.read = true;
+          }
+        } else {
+          markedUnreadHere = !item.read && knownRead;
+        }
         if (!markedUnreadHere) applyReadThrough(item, baseline);
 
         // An item this session has never synced with persisted state (it
@@ -2665,10 +2684,14 @@ export class FeedStorageRepository {
         // change in another device's file.
         // What the user saw was read, so unread is the change made here.
         const knownAsShown =
-          unreadAfterMark && knownState !== undefined
+          markedUnreadHere && this.deviceId
             ? JSON.stringify([
                 true,
-                ...(JSON.parse(knownState) as unknown[]).slice(1),
+                ...(
+                  (knownState !== undefined
+                    ? JSON.parse(knownState)
+                    : userStateFieldValues(undefined)) as unknown[]
+                ).slice(1),
               ])
             : knownState;
         const state = this.deviceId
@@ -2728,6 +2751,7 @@ export class FeedStorageRepository {
         }
       }
     }
+    this.pendingMarkedUnread.clear();
 
     this.forgetAbsentItems(settings);
 

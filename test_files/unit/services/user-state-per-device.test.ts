@@ -58,7 +58,12 @@ function device(app: App, deviceId: string) {
   const repository = new FeedStorageRepository(app, { deviceId });
   const article = (guid: string) =>
     settings.feeds[0].items.find((entry) => entry.guid === guid)!;
-  return { settings, repository, article };
+  /** Marks an article unread the way the dashboard does. */
+  const markUnread = (guid: string) => {
+    article(guid).read = false;
+    repository.noteMarkedUnread("feed-1", [guid]);
+  };
+  return { settings, repository, article, markUnread };
 }
 
 async function readJson(app: App, path: string) {
@@ -164,7 +169,7 @@ describe("article state with a file per device", () => {
 
     vi.setSystemTime(new Date("2026-11-05T09:05:00Z"));
     await desktop.repository.hydrateSettings(desktop.settings);
-    desktop.article("a").read = false;
+    desktop.markUnread("a");
     desktop.article("a").starred = true;
     await desktop.repository.saveUserStateFromFeeds(desktop.settings);
 
@@ -289,7 +294,7 @@ describe("read-through marks for articles only one device has", () => {
     // Later, on the desktop, the user marks b unread to come back to it.
     vi.setSystemTime(new Date("2026-11-05T10:00:00Z"));
     await desktop.repository.saveUserStateFromFeeds(desktop.settings);
-    desktop.article("b").read = false;
+    desktop.markUnread("b");
     await desktop.repository.saveUserStateFromFeeds(desktop.settings);
 
     const reloaded = device(app, "desktop-1");
@@ -410,7 +415,7 @@ describe("a tablet that syncs three days late", () => {
     desktop.article("a").read = true;
     await desktop.repository.saveUserStateFromFeeds(desktop.settings);
     vi.setSystemTime(D(2));
-    desktop.article("a").read = false;
+    desktop.markUnread("a");
     await desktop.repository.saveUserStateFromFeeds(desktop.settings);
 
     // The tablet read everything on day 0.5; its file, with a mark dated by
@@ -652,7 +657,7 @@ describe("an article that reaches a phone before the desktop's read marks do", (
     const phone = device(app, "mobile-1");
     await phone.repository.hydrateSettings(phone.settings);
     expect(phone.article("a").read).toBe(true);
-    phone.article("a").read = false;
+    phone.markUnread("a");
     phone.article("a").tags = [{ name: "Video", color: "#f00" }];
     await phone.repository.saveUserStateFromFeeds(phone.settings);
 
@@ -703,7 +708,7 @@ describe("mark all as read covers articles only another device has", () => {
     phone.settings.feeds[0].items = [dated("yesterday", "2026-12-15T12:00:00Z")];
     await phone.repository.hydrateSettings(phone.settings);
     expect(phone.article("yesterday").read).toBe(true);
-    phone.article("yesterday").read = false;
+    phone.markUnread("yesterday");
     await phone.repository.saveUserStateFromFeeds(phone.settings);
 
     const reloaded = device(app, "mobile-1");
@@ -753,6 +758,7 @@ describe("the sync check names the device behind each unread", () => {
     await desktopRepository.saveUserStateFromFeeds(desktopSettings);
     vi.setSystemTime(new Date("2026-12-18T22:09:00Z"));
     desktopSettings.feeds[0].items[0].read = false;
+    desktopRepository.noteMarkedUnread("feed-1", [desktopSettings.feeds[0].items[0].guid]);
     await desktopRepository.saveUserStateFromFeeds(desktopSettings);
 
     const phone = device(app, "mobile-1");
@@ -764,5 +770,66 @@ describe("the sync check names the device behind each unread", () => {
       expect.objectContaining({ path: `${FOLDER}/Read state (desktop-1).md`, version: "2.8.5" }),
     ]);
     expect(report.samplesUnreadOnDisk?.[0]).toContain("by Read state (desktop-1).md (2.8.5)");
+  });
+});
+
+describe("an article that reads unread here without the user marking it unread", () => {
+  const dated = (guid: string, iso: string) => ({ ...item(guid), pubDate: iso });
+
+  it("is not saved as unread over a read this device knew", async () => {
+    const desktop = device(app, "desktop-1");
+    await desktop.repository.hydrateSettings(desktop.settings);
+    desktop.article("a").read = true;
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings);
+
+    // A refresh or reload puts back an older, unread copy of the article.
+    vi.setSystemTime(new Date("2026-11-05T10:00:00Z"));
+    desktop.settings.feeds[0].items[0] = item("a");
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings);
+
+    expect(desktop.article("a").read).toBe(true);
+    const phone = device(app, "mobile-1");
+    await phone.repository.hydrateSettings(phone.settings);
+    expect(phone.article("a").read).toBe(true);
+  });
+
+  it("is not saved as unread after a mark all as read made it read", async () => {
+    vi.setSystemTime(new Date("2026-12-19T13:26:00Z"));
+    const phone = device(app, "mobile-1");
+    phone.settings.feeds[0].items = [dated("old", "2026-01-10T00:00:00Z")];
+    await phone.repository.hydrateSettings(phone.settings);
+    phone.article("old").read = true;
+    phone.repository.noteMarkedAllRead(["feed-1"]);
+    await phone.repository.saveUserStateFromFeeds(phone.settings);
+
+    // The desktop shows the article read because of the mark...
+    vi.setSystemTime(new Date("2026-12-19T18:20:00Z"));
+    const desktop = device(app, "desktop-1");
+    desktop.settings.feeds[0].items = [dated("old", "2026-01-10T00:00:00Z")];
+    await desktop.repository.hydrateSettings(desktop.settings);
+    expect(desktop.article("old").read).toBe(true);
+    // ...then a refresh that started earlier puts back its unread copy.
+    desktop.settings.feeds[0].items = [dated("old", "2026-01-10T00:00:00Z")];
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings);
+
+    const reloaded = device(app, "mobile-1");
+    reloaded.settings.feeds[0].items = [dated("old", "2026-01-10T00:00:00Z")];
+    await reloaded.repository.hydrateSettings(reloaded.settings);
+    expect(reloaded.article("old").read).toBe(true);
+  });
+
+  it("is still saved as unread when the user marks it unread", async () => {
+    const desktop = device(app, "desktop-1");
+    await desktop.repository.hydrateSettings(desktop.settings);
+    desktop.article("a").read = true;
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings);
+
+    vi.setSystemTime(new Date("2026-11-05T10:00:00Z"));
+    desktop.markUnread("a");
+    await desktop.repository.saveUserStateFromFeeds(desktop.settings);
+
+    const phone = device(app, "mobile-1");
+    await phone.repository.hydrateSettings(phone.settings);
+    expect(phone.article("a").read).toBe(false);
   });
 });

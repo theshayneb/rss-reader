@@ -821,6 +821,23 @@ export default class RssDashboardPlugin extends Plugin {
     return feedIds.length > 0;
   }
 
+  /**
+   * Records that the user marked these articles unread. Only articles marked
+   * unread this way are saved as unread over a read state this device knew.
+   */
+  public noteMarkedUnread(items: Iterable<FeedItem>): void {
+    const marked = new Set(items);
+    if (marked.size === 0) return;
+    for (const feed of this.settings.feeds) {
+      const guids = feed.items
+        .filter((item) => !item.read && marked.has(item))
+        .map((item) => item.guid);
+      if (guids.length > 0) {
+        this.feedStorageRepository.noteMarkedUnread(feed.feedId ?? "", guids);
+      }
+    }
+  }
+
   /** Background work may run: it is on here, and Obsidian Sync has caught up. */
   public canRunBackgroundWork(): boolean {
     return this.isBackgroundTasksEnabled() && this.syncSettle.isSettled();
@@ -2047,6 +2064,7 @@ export default class RssDashboardPlugin extends Plugin {
     if (!article) return;
 
     Object.assign(article, updates);
+    if (updates.read === false) this.noteMarkedUnread([article]);
 
     await this.saveSettings();
 

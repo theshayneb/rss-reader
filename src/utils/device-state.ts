@@ -115,9 +115,17 @@ export function saveDeviceState(app: App, settings: RssDashboardSettings): void 
  */
 export function isBackgroundTasksEnabled(app: App, isDesktopApp: boolean): boolean {
   const stored = loadVaultLocalStorage(app, BACKGROUND_TASKS_KEY);
-  return typeof stored === "boolean" ? stored : isDesktopApp;
+  // "on"/"off", or true/false from older versions.
+  if (stored === "on" || stored === true) return true;
+  if (stored === "off" || stored === false) return false;
+  return isDesktopApp;
 }
 
+/**
+ * Stored as "on"/"off", never a plain `false`: Obsidian's saveLocalStorage
+ * clears the entry for any falsy value, so "off" on a computer was lost and
+ * the switch came back on.
+ */
 export function setBackgroundTasksEnabled(app: App, enabled: boolean): void {
-  saveVaultLocalStorage(app, BACKGROUND_TASKS_KEY, enabled);
+  saveVaultLocalStorage(app, BACKGROUND_TASKS_KEY, enabled ? "on" : "off");
 }

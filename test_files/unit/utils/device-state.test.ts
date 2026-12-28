@@ -96,4 +96,29 @@ describe("background tasks switch", () => {
 
     expect(isBackgroundTasksEnabled(app, false)).toBe(true);
   });
+
+  it("stays off on a computer, though Obsidian's storage drops a plain false", () => {
+    const stored = new Map<string, unknown>();
+    const app = Object.assign(App.createMock(), {
+      loadLocalStorage: (key: string) => stored.get(key) ?? null,
+      saveLocalStorage: (key: string, value: unknown) => {
+        if (value) stored.set(key, value);
+        else stored.delete(key);
+      },
+    });
+    setBackgroundTasksEnabled(app, false);
+    expect(isBackgroundTasksEnabled(app, true)).toBe(false);
+    setBackgroundTasksEnabled(app, true);
+    expect(isBackgroundTasksEnabled(app, true)).toBe(true);
+  });
+
+  it("still reads true/false saved by older versions", () => {
+    const stored = new Map<string, unknown>([["rss-reader-background-tasks", true]]);
+    const app = Object.assign(App.createMock(), {
+      loadLocalStorage: (key: string) => stored.get(key) ?? null,
+    });
+    expect(isBackgroundTasksEnabled(app, false)).toBe(true);
+    stored.set("rss-reader-background-tasks", false);
+    expect(isBackgroundTasksEnabled(app, true)).toBe(false);
+  });
 });

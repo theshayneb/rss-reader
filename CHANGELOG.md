@@ -1,3 +1,9 @@
+## 2.8.8 - December 28, 2026 (RSS Reader)
+
+### Fixes
+
+- "Run background tasks on this device" now stays off on a computer. Turning it off saved "false", which Obsidian's per-device storage throws away, so the switch went back to its default (on, for computers). It's now saved as "on"/"off". Turn it off once more on each computer where you want it off.
+
 ## 2.8.7 - December 20, 2026 (RSS Reader)
 
 **Update every device, then tap Mark all as read once** (see below).

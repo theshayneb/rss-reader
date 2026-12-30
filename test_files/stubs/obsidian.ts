@@ -1293,6 +1293,7 @@ class MenuStub extends ComponentStub {
 
 class MenuItemStub {
   title = "";
+  checked: boolean | null = null;
   callback: ((evt: MouseEvent) => unknown) | undefined;
 
   setTitle(title: string | DocumentFragment): this {
@@ -1300,6 +1301,10 @@ class MenuItemStub {
     return this;
   }
   setIcon(): this {
+    return this;
+  }
+  setChecked(checked: boolean | null): this {
+    this.checked = checked;
     return this;
   }
   onClick(cb: (evt: MouseEvent) => unknown): this {

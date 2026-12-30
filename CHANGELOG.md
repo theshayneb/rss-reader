@@ -1,3 +1,23 @@
+## 2.8.9 - December 29, 2026 (RSS Reader)
+
+Fixes brought in from the original plugin, RSS Dashboard. Syncing and storage are unchanged.
+
+### Fixes
+
+- **Fetch timeout** now works. The slider was saved but never used, so a site that didn't answer could hold up an article for a long time.
+- Full articles are no longer treated as blocked because the page's hidden code mentions a paywall.
+- Search ignores capital letters and spaces around the words.
+- Reader and dashboard shortcuts no longer fire while you type in a box or use a button.
+- iPhones and iPads before iOS 16.4: whole-word highlights and math no longer cause an error.
+- Podcasts: closing the player cancels its sleep timer, dragging the progress bar no longer leaves listeners behind, and an episode with a blank audio address uses its attached file.
+- An empty default tag list now means no default tag.
+- Turning off RSS or podcast icons clears only the icons that setting controls.
+- Folder picker: typing a folder's full name narrows the list, and Escape in the new-folder box no longer closes the picker too.
+- The image viewer shows a clear preview when the full-size image can't load.
+- Close buttons in the plugin's windows are placed correctly on Obsidian 1.13 and later.
+- Discover: updated feed addresses and removed feeds that no longer work.
+- Closing the phone sidebar or the reader's format menu no longer leaves listeners running.
+
 ## 2.8.8 - December 28, 2026 (RSS Reader)
 
 ### Fixes
